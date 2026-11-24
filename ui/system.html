@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>team-kit design system</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  .page { max-width: 1240px; margin: 0 auto; padding: var(--s-10) var(--s-6) 80px; display: grid; gap: var(--s-8); }
+  .intro h1 { margin: 0; font-size: var(--t-32); font-weight: 600; letter-spacing: -0.02em; }
+  .intro p { margin: var(--s-2) 0 0; color: var(--ink-2); max-width: 64ch; }
+  h2 { margin: 0 0 var(--s-4); font-size: var(--t-18); font-weight: 600; }
+
+  /* the map fragment: glass needs something under it */
+  .stage { position: relative; height: 440px; border-radius: var(--r-window); overflow: hidden;
+           border: 1px solid var(--edge); border-top-color: var(--edge-top);
+           background:
+             radial-gradient(rgba(255,255,255,.075) 1px, transparent 1.6px) 0 0 / 22px 22px,
+             radial-gradient(620px 360px at 34% 46%, rgba(79,159,216,.16), transparent 72%),
+             radial-gradient(420px 260px at 80% 78%, rgba(233,197,58,.08), transparent 72%),
+             rgba(4, 12, 22, .45); }
+  .stage svg.paths { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .pool { position: absolute; border-radius: 50%; pointer-events: none;
+          background: radial-gradient(closest-side, rgba(255,255,255,var(--a,.08)), transparent); }
+  .island { position: absolute; padding: var(--s-4) var(--s-5); border-radius: var(--r-island); width: 220px; }
+  .island .where { font-family: var(--mono); font-size: var(--t-13); color: var(--ink-1); }
+  .island .who { margin-top: 2px; font-size: var(--t-13); color: var(--ink-3); }
+  .island .here { display: flex; gap: var(--s-2); margin-top: var(--s-3); min-height: 32px; }
+  .island .quiet { font-size: var(--t-13); color: var(--ink-3); align-self: center; }
+  .edge-label { position: absolute; transform: translate(-50%, -50%); font-family: var(--mono); font-size: 12px;
+                padding: 3px 8px; border-radius: var(--r-chip); white-space: nowrap;
+                background: rgba(11, 23, 38, .82); color: var(--ink-2); border: 1px solid var(--edge); }
+  .edge-label--stale { color: var(--needs); border-color: rgba(233,197,58,.35); }
+  .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s-4); margin-top: var(--s-4); }
+  .level { padding: var(--s-3) var(--s-4); border-radius: var(--r-row); font-size: var(--t-13); color: var(--ink-2); }
+  .level strong { color: var(--ink-1); font-weight: 600; }
+
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--s-6); align-items: start; }
+  .panel { padding: var(--s-5) var(--s-6); }
+
+  .type-row { display: grid; grid-template-columns: 96px 1fr; gap: var(--s-4); align-items: baseline; padding: var(--s-3) 0; }
+  .type-row + .type-row { border-top: 1px solid var(--edge); }
+  .type-row .muted { font-size: var(--t-12); }
+
+  .people { display: grid; gap: var(--s-3); }
+  .person { display: grid; grid-template-columns: 32px 1fr auto; gap: var(--s-3); align-items: center; }
+  .person .name { font-weight: 600; }
+  .person .doing { font-size: var(--t-13); color: var(--ink-2); }
+  .states { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-5); }
+
+  .needs-row { display: grid; gap: 6px; padding: var(--s-4) 0; }
+  .needs-row + .needs-row { border-top: 1px solid var(--edge); }
+  .needs-row .title { font-weight: 600; }
+  .needs-row .detail { font-size: var(--t-13); color: var(--ink-2); }
+  .needs-row .top { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); }
+  .needs-row .age { font-size: var(--t-12); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-6); }
+  .stat .label { font-size: var(--t-13); color: var(--ink-3); }
+  .stat .num { font-size: var(--t-56); margin-top: var(--s-2); }
+  .stat .num small { font-size: var(--t-18); color: var(--ink-3); font-weight: 400; letter-spacing: 0; margin-left: 2px; }
+  .stat .note { font-size: var(--t-13); color: var(--ink-2); margin-top: var(--s-2); }
+  .spark { display: block; margin-top: var(--s-3); width: 100%; height: 36px; }
+
+  @media (max-width: 720px) { .stage { height: 640px; } .island { width: 180px; } }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <header class="intro">
+    <h1>team-kit design system</h1>
+    <p>Dark glass over a lit floor. The map carries the page; everything around it stays calm. Colors mean people or state, and nothing else.</p>
+  </header>
+
+  <section aria-labelledby="h-map">
+    <h2 id="h-map">The map, and the three glass levels over it</h2>
+    <div class="stage" id="stage">
+      <svg class="paths" id="paths" aria-hidden="true"></svg>
+      <div class="island glass glass--1" data-id="orchestrator" data-activity="1" style="left:5%; top:10%">
+        <div class="where">src/orchestrator/</div>
+        <div class="who">edan owns it</div>
+        <div class="here"><span class="avatar" data-p="1" title="edan's agent">E</span></div>
+      </div>
+      <div class="island glass glass--1" data-id="web" data-activity="1" style="left:62%; top:12%">
+        <div class="where">web/</div>
+        <div class="who">brendan owns it</div>
+        <div class="here"><span class="avatar" data-p="2" title="brendan's agent">B</span></div>
+      </div>
+      <div class="island glass glass--1" data-id="sandbox" data-activity="2" style="left:30%; top:56%">
+        <div class="where">src/sandbox/</div>
+        <div class="who">keon owns it</div>
+        <div class="here"><span class="avatar" data-p="3" title="keon's agent">K</span><span class="avatar" data-p="1" title="edan's agent, editing in keon's area">E</span></div>
+      </div>
+      <div class="island glass glass--1" data-id="demo" data-activity="0" style="left:72%; top:62%">
+        <div class="where">demo/</div>
+        <div class="who">brendan owns it</div>
+        <div class="here"><span class="quiet">No agents here</span></div>
+      </div>
+    </div>
+    <div class="levels">
+        <div class="level glass glass--1"><strong>Glass 1</strong> for islands on the map</div>
+        <div class="level glass"><strong>Glass 2</strong> for panels</div>
+        <div class="level glass glass--3"><strong>Glass 3</strong> for what's selected</div>
+      </div>
+  </section>
+
+  <div class="two">
+    <section class="panel glass" aria-labelledby="h-type">
+      <h2 id="h-type">Type</h2>
+      <div class="type-row"><span class="muted">Number 56</span><span class="num" style="font-size:var(--t-56)">1h 18m</span></div>
+      <div class="type-row"><span class="muted">Heading 32</span><span style="font-size:var(--t-32);font-weight:600;letter-spacing:-.02em">Archil hackathon</span></div>
+      <div class="type-row"><span class="muted">Heading 18</span><span style="font-size:var(--t-18);font-weight:600">Needs a human</span></div>
+      <div class="type-row"><span class="muted">Body 15</span><span>Keon's agent is blocked on the orchestrator and has waited 11 minutes.</span></div>
+      <div class="type-row"><span class="muted">Small 13</span><span class="soft" style="font-size:var(--t-13)">Last push 12 minutes ago</span></div>
+      <div class="type-row"><span class="muted">Code</span><span class="code">results.score@2</span></div>
+    </section>
+
+    <section class="panel glass" aria-labelledby="h-people">
+      <h2 id="h-people">People and state</h2>
+      <div class="people">
+        <div class="person"><span class="avatar" data-p="1">E</span><div><div class="name">edan</div><div class="doing">Editing src/orchestrator/runner.py</div></div><span class="state state--good"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg>Working</span></div>
+        <div class="person"><span class="avatar" data-p="2">B</span><div><div class="name">brendan</div><div class="doing">Waiting on brendan for 4 minutes</div></div><span class="state state--needs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>Waiting</span></div>
+        <div class="person"><span class="avatar" data-p="3">K</span><div><div class="name">keon</div><div class="doing">Running ./check, 2 tests failing</div></div><span class="state state--bad"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>Failing</span></div>
+        <div class="person"><span class="avatar" data-p="4">M</span><div><div class="name">mira</div><div class="doing">A fourth person gets silver</div></div><span></span></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="two">
+    <section class="panel glass" aria-labelledby="h-needs">
+      <h2 id="h-needs">Needs a human</h2>
+      <div class="needs-row">
+        <div class="top"><span class="state state--needs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 11v.01"/></svg>Blocked</span><span class="age">11 min</span></div>
+        <div class="title">Keon's agent is blocked on the orchestrator</div>
+        <div class="detail">It needs to know which checkpoint <span class="code">fork()</span> takes for a past step.</div>
+      </div>
+      <div class="needs-row">
+        <div class="top"><span class="state state--needs"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2.5l6 11H2z"/><path d="M8 7v3"/></svg>Stale</span><span class="age">3 min</span></div>
+        <div class="title"><span class="code">web/scores.ts</span> still assumes the old score</div>
+        <div class="detail">Built on <span class="code">results.score@1</span>. The contract is on <span class="code">@2</span>, and brendan's agent hasn't seen the change.</div>
+      </div>
+    </section>
+
+    <section class="panel glass" aria-labelledby="h-stats">
+      <h2 id="h-stats">Numbers</h2>
+      <div class="stats">
+        <div class="stat">
+          <div class="label">Time left</div>
+          <div class="num">1<small>h</small> 18<small>m</small></div>
+          <div class="note">Freeze in 28 minutes</div>
+        </div>
+        <div class="stat">
+          <div class="label">Ships today</div>
+          <div class="num">23</div>
+          <svg class="spark" viewBox="0 0 160 36" preserveAspectRatio="none" role="img" aria-label="Ships per hour: 2, 3, 5, 4, 6, 3">
+            <polyline points="0,30 32,26 64,14 96,19 128,6 160,22" fill="none" stroke="var(--ink-2)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+  </div>
+
+</main>
+<script>
+  const EDGES = [
+    { from: "orchestrator", to: "sandbox", fact: "sandbox.fork@3", stale: true },
+    { from: "sandbox", to: "web", fact: "results.score@2", pulse: true },
+    { from: "web", to: "demo", fact: "demo.inputs@1" },
+  ];
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const NS = "http://www.w3.org/2000/svg";
+
+  function anchor(r, toward) {  // the point where the line from r's center toward `toward` leaves r
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = toward.x - cx, dy = toward.y - cy;
+    const t = Math.min(Math.abs((r.w / 2 + 6) / (dx || 1e-9)), Math.abs((r.h / 2 + 6) / (dy || 1e-9)));
+    return { x: cx + dx * t, y: cy + dy * t };
+  }
+
+  function draw() {
+    const stage = document.getElementById("stage"), svg = document.getElementById("paths");
+    const sr = stage.getBoundingClientRect();
+    svg.setAttribute("viewBox", `0 0 ${sr.width} ${sr.height}`);
+    svg.replaceChildren();
+    stage.querySelectorAll(".edge-label, .pool").forEach(n => n.remove());
+    const box = {};
+    stage.querySelectorAll(".island").forEach(el => {
+      const r = el.getBoundingClientRect();
+      box[el.dataset.id] = { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
+      const a = +el.dataset.activity;  // light pools mean activity: no agents, no light
+      if (a > 0) {
+        const pool = document.createElement("div"), b = box[el.dataset.id], size = Math.max(b.w, b.h) * 1.9;
+        pool.className = "pool";
+        pool.style.cssText = `left:${b.x + b.w / 2 - size / 2}px; top:${b.y + b.h / 2 - size / 2}px; width:${size}px; height:${size}px; --a:${0.05 * a}`;
+        stage.prepend(pool);
+      }
+    });
+    const defs = document.createElementNS(NS, "defs");
+    defs.innerHTML = '<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>';
+    svg.append(defs);
+    EDGES.forEach((e, i) => {
+      const A = box[e.from], B = box[e.to];
+      const a = anchor(A, { x: B.x + B.w / 2, y: B.y + B.h / 2 }), b = anchor(B, { x: A.x + A.w / 2, y: A.y + A.h / 2 });
+      const mx = (a.x + b.x) / 2;
+      const d = `M ${a.x} ${a.y} C ${mx} ${a.y}, ${mx} ${b.y}, ${b.x} ${b.y}`;
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("id", "edge" + i); path.setAttribute("d", d); path.setAttribute("fill", "none");
+      path.setAttribute("stroke-width", "2"); path.setAttribute("stroke-linecap", "round");
+      if (e.stale) { path.setAttribute("stroke", "var(--needs)"); path.setAttribute("stroke-opacity", ".8"); path.setAttribute("stroke-dasharray", "2 8"); }
+      else path.setAttribute("stroke", "rgba(255,255,255,.28)");
+      svg.append(path);
+      const mid = path.getPointAtLength(path.getTotalLength() / 2);
+      const label = document.createElement("span");
+      label.className = "edge-label" + (e.stale ? " edge-label--stale" : "");
+      label.textContent = e.fact; label.style.left = mid.x + "px"; label.style.top = mid.y + "px";
+      stage.append(label);
+      if (e.pulse && !still) {
+        for (const [r, op, f] of [[10, .35, true], [3.5, 1, false]]) {
+          const c = document.createElementNS(NS, "circle");
+          c.setAttribute("r", r); c.setAttribute("fill", "var(--signal)"); c.setAttribute("opacity", op);
+          if (f) c.setAttribute("filter", "url(#glow)");
+          const m = document.createElementNS(NS, "animateMotion");
+          m.setAttribute("dur", "3.4s"); m.setAttribute("repeatCount", "indefinite");
+          const mp = document.createElementNS(NS, "mpath"); mp.setAttribute("href", "#edge" + i);
+          m.append(mp); c.append(m); svg.append(c);
+        }
+      }
+    });
+  }
+  addEventListener("load", draw); addEventListener("resize", draw);
+</script>
+</body>
+</html>

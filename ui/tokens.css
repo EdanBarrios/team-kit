@@ -1,0 +1,126 @@
+/* team-kit design tokens. Source of truth for every screen; see DESIGN.md for the why. */
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+
+:root {
+  color-scheme: dark;
+
+  /* floor and light */
+  --floor-0: #0b1726;
+  --floor-1: #12273b;
+  --lamp-warm: rgba(233, 197, 58, 0.10);
+  --lamp-cool: rgba(79, 159, 216, 0.16);
+
+  /* glass */
+  --glass-1: rgba(255, 255, 255, 0.05);
+  --glass-2: rgba(255, 255, 255, 0.08);
+  --glass-3: rgba(255, 255, 255, 0.12);
+  --glass-blur: 28px;
+  --edge-top: rgba(255, 255, 255, 0.14);
+  --edge: rgba(255, 255, 255, 0.06);
+  --shade: 0 24px 60px -24px rgba(2, 8, 16, 0.65);
+
+  /* ink */
+  --ink-1: #eef2f6;
+  --ink-2: #b4c0cd;
+  --ink-3: #8796a7;
+
+  /* people (validated set; never reuse for anything else) */
+  --person-1: #3987e5;
+  --person-2: #d95926;
+  --person-3: #199e70;
+  --person-4: #c9d2dc;
+
+  /* state (reserved; always with an icon and words) */
+  --needs: #e9c53a;
+  --needs-wash: rgba(233, 197, 58, 0.12);
+  --good: #7bd389;
+  --good-wash: rgba(123, 211, 137, 0.12);
+  --bad: #f2766b;
+  --bad-wash: rgba(242, 118, 107, 0.12);
+
+  /* messages */
+  --signal: #ffffff;
+
+  /* type */
+  --font: "Manrope", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --t-12: 12px; --t-13: 13px; --t-15: 15px; --t-18: 18px; --t-24: 24px; --t-32: 32px; --t-56: 56px;
+
+  /* radius by level */
+  --r-window: 28px; --r-panel: 20px; --r-island: 24px; --r-row: 12px; --r-chip: 8px;
+
+  /* space */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--t-15);
+  line-height: 1.5;
+  color: var(--ink-1);
+  background:
+    radial-gradient(900px 600px at 12% 8%, var(--lamp-warm), transparent 70%),
+    radial-gradient(1100px 800px at 88% 92%, var(--lamp-cool), transparent 70%),
+    linear-gradient(160deg, var(--floor-1), var(--floor-0) 60%);
+  background-attachment: fixed;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible { outline: 2px solid var(--ink-1); outline-offset: 3px; border-radius: 6px; }
+
+/* glass surfaces */
+.glass {
+  background: var(--glass-2);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  border: 1px solid var(--edge);
+  border-top-color: var(--edge-top);
+  border-radius: var(--r-panel);
+  box-shadow: var(--shade);
+}
+.glass { position: relative; isolation: isolate; }
+.glass::before {  /* fine grain, so glass reads as a material and not flat fill */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none;
+  opacity: .05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.glass--1 { background: var(--glass-1); }
+.glass--3 { background: var(--glass-3); }
+
+/* text */
+.num { font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.code { font-family: var(--mono); font-size: 0.92em; letter-spacing: 0; }
+.muted { color: var(--ink-3); }
+.soft { color: var(--ink-2); }
+
+/* people */
+.avatar {
+  --c: var(--person-1);
+  width: 32px; height: 32px; border-radius: 50%;
+  display: inline-grid; place-items: center;
+  font-size: var(--t-13); font-weight: 600; color: #fff;
+  background: var(--c);
+  box-shadow: 0 0 0 2px var(--floor-0), 0 0 0 3.5px color-mix(in srgb, var(--c) 55%, transparent);
+}
+.avatar[data-p="2"] { --c: var(--person-2); }
+.avatar[data-p="3"] { --c: var(--person-3); }
+.avatar[data-p="4"] { --c: var(--person-4); color: var(--floor-0); }
+
+/* state */
+.state {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--t-13); font-weight: 600;
+  padding: 3px 9px 3px 7px; border-radius: var(--r-chip);
+}
+.state svg { width: 14px; height: 14px; flex: none; }
+.state--needs { color: var(--needs); background: var(--needs-wash); }
+.state--good { color: var(--good); background: var(--good-wash); }
+.state--bad { color: var(--bad); background: var(--bad-wash); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
