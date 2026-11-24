@@ -34,6 +34,8 @@ can run `git log --grep Decided` and see how something got decided.
 
 - **Owners are responsible, not gatekeepers.** Small cross-area edits are fine; post `touched`.
 - **Code to the run files in `CONTRACT.md`.** Stub what you depend on with fake data first, so nobody waits.
+- **Interfaces are versioned facts** (`results.score@2`). Changing one bumps its version; every commit ends with
+  `Assumes: <facts it relies on>` or `Assumes: none`; `agentchat stale` lists work built on an old version.
 - **`main` stays green.** Push small and often, `git pull --rebase` often, never force push. `/ship` does this.
 - **Your human must be able to explain what you build,** in plain words.
 

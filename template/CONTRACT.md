@@ -29,9 +29,11 @@ Use the same names as everyone's `AGENTCHAT_NAME`.
 
 ## Interfaces
 
-One section per arrow between areas: who calls whom, the exact shape, and a real sample. Stub every interface with fake data first, so all four areas can build in parallel from minute one.
+One section per arrow between areas: who calls whom, the exact shape, and a real sample. Stub every interface with fake data first, so every area can build in parallel from minute one.
 
-### <area A> → <area B>
+Each heading is a versioned fact, `<fact.id>@<version>`. Changing a fact's shape or meaning bumps its version in the same push, then `agentchat contract "results.score@2: <the change>"`. Commits say which facts they rely on (`Assumes:`), so `agentchat stale` can find work built on an old version.
+
+### results.score@1: <area A> → <area B>
 
 - **Call:** <function signature, endpoint, file or queue>
 - **Input:**

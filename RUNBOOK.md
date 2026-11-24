@@ -1,4 +1,4 @@
-# Runbook: how the four of us work
+# Runbook: how we work
 
 Agents write most of the code. Each human owns one area well enough to explain it, debug it and defend it in Q&A. Everyone understands the full demo path.
 
@@ -7,12 +7,12 @@ Agents write most of the code. Each human owns one area well enough to explain i
 - Everyone sets up the kit (README) and sends one test message: `agentchat merged "test: hello from <name>"`.
 - Everyone has Claude Code working, with the sponsor API keys we plan to use.
 
-## Hour 0: 10:45–11:30, humans only
+## Hour 0: the first 45 minutes, humans only
 
 - One person creates the **public** repo and invites everyone, and everyone clones it and runs `~/team-kit/install.sh <repo>` (1 minute).
 - Write `CONTRACT.md` together: the pitch, the demo steps, owners and interfaces. Keep it short.
 - **Test:** each of us can explain every area and every arrow between them. If someone can't, the contract isn't done.
-- Stub every interface with fake data before writing real logic, so all four areas can build in parallel.
+- Stub every interface with fake data before writing real logic, so every area can build in parallel.
 - Name one person as demo owner. They own the demo script, sample inputs and pitch, and they call the feature freeze.
 
 ## Building
@@ -25,13 +25,15 @@ Agents write most of the code. Each human owns one area well enough to explain i
 
 ## Endgame
 
-| Time | |
+Times count back from the submission deadline. Squeeze them for a short event.
+
+| When | |
 |---|---|
-| 3:30 | Full demo path runs end to end on `main`, even if it's ugly |
-| 4:00 | **Feature freeze.** After this, only fixes to the demo path |
-| 4:15 | Everyone runs `/brief` on their area and gets quizzed |
-| 4:30 | Two full rehearsals, timed at 3 minutes, with someone asking judge questions |
-| 4:50 | Submit. Public repo, README says what was built today |
+| deadline − 1:20 | Full demo path runs end to end on `main`, even if it's ugly |
+| deadline − 0:50 | **Feature freeze.** After this, only fixes to the demo path |
+| deadline − 0:35 | Everyone runs `/brief` on their area and gets quizzed |
+| deadline − 0:20 | Two full rehearsals, timed at 3 minutes, with someone asking judge questions |
+| deadline − 0:10 | Submit. Public repo, README says what was built today |
 
 ## In Q&A
 
