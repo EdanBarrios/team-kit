@@ -1,0 +1,1064 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fork swarm team</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Style study: "financial" — cinematic near-black, lime neon accent, violet/cyan/red series,
+   one geometric sans (Poppins), a precise 2 x 2 panel grid. */
+:root {
+  color-scheme: dark;
+  --bg: #0c0c0d;
+  --panel-top: #1f1f22;
+  --panel: #1b1b1e;
+  --raised: #242428;
+  --raised-2: #2b2b30;
+  --line: rgba(255,255,255,.055);
+  --line-2: rgba(255,255,255,.1);
+  --grid: rgba(255,255,255,.06);
+
+  --ink: #f3f3f4;       /* 16:1 on panel */
+  --ink-2: #bdbdc4;     /* 9.6:1 */
+  --ink-3: #94949d;     /* 5.6:1 on panel, 5.0:1 on raised */
+
+  --accent: #d4f15a;    /* the neon lime: CTA, active nav, "now" */
+  --accent-ink: #151a00;
+
+  /* people: validated together, dark, all pairs (dataviz validator, surface #1c1c1f) */
+  --p1: #82a21e;  /* lime */
+  --p2: #8a73ec;  /* violet */
+  --p3: #1e9fbb;  /* cyan */
+
+  /* reserved states, always with an icon and words */
+  --warn: #f0b43c;   /* needs a human, stale, collision */
+  --good: #6fd49a;   /* passing */
+  --bad: #f2766b;    /* failing */
+
+  --r-panel: 16px;
+  --r-tile: 11px;
+  --r-chip: 7px;
+
+  --sans: "Poppins", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background:
+    radial-gradient(900px 260px at 58% -40px, rgba(212,241,90,.085), transparent 70%),
+    radial-gradient(700px 400px at 100% 110%, rgba(138,115,236,.05), transparent 70%),
+    var(--bg);
+  color: var(--ink);
+  font: 400 13px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mono { font-family: var(--mono); font-size: .92em; letter-spacing: -.01em; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- frame ---------- */
+.app {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-rows: 72px minmax(0, 1fr);
+  height: 100vh;
+  min-height: 860px;
+}
+.mark { grid-row: 1; grid-column: 1; display: grid; place-items: center; }
+.mark span {
+  width: 36px; height: 36px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink);
+  display: grid; place-items: center;
+  box-shadow: 0 0 24px rgba(212,241,90,.35);
+}
+.mark svg { width: 19px; height: 19px; stroke-width: 2.2; }
+.rail { grid-row: 2; grid-column: 1; padding: 0 0 20px 16px; }
+.rail nav {
+  display: flex; flex-direction: column; gap: 10px; align-items: center;
+  padding: 12px 0; width: 44px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+}
+.rail a {
+  width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+  color: var(--ink-3); text-decoration: none;
+}
+.rail a:hover { color: var(--ink); background: var(--raised); }
+.rail a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 18px rgba(212,241,90,.3); }
+
+.top {
+  grid-row: 1; grid-column: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding: 0 20px 0 4px;
+}
+.title h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: -.005em; }
+.title p { margin: 0; font-size: 12px; color: var(--ink-3); }
+.title p b { color: var(--ink-2); font-weight: 500; }
+.people { display: flex; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.person {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 14px 6px 6px; border-radius: 14px;
+  background: var(--panel); border: 1px solid var(--line);
+  min-width: 0; max-width: 300px;
+}
+.person .who { min-width: 0; }
+.person .row1 { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.person .name { font-weight: 600; font-size: 13px; }
+.person .doing { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.unread { font-size: 11px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 0 7px; }
+
+.av {
+  --size: 30px;
+  width: var(--size); height: var(--size); border-radius: 50%; flex: none;
+  background: var(--c); color: #0e0f10;
+  display: inline-grid; place-items: center;
+  font-weight: 600; font-size: calc(var(--size) * .42); line-height: 1;
+  box-shadow: 0 0 0 2px var(--ring, var(--panel));
+}
+.av.lg { --size: 36px; }
+.av.sm { --size: 22px; }
+.av.xs { --size: 20px; }
+
+.state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; }
+.state svg.i { width: 14px; height: 14px; }
+.state.waiting, .state.warn { color: var(--warn); }
+.state.failing, .state.bad { color: var(--bad); }
+.state.passing, .state.good { color: var(--good); }
+.state.working, .state.none { color: var(--ink-2); }
+
+/* ---------- grid ---------- */
+.grid {
+  grid-row: 2; grid-column: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-rows: 300px minmax(0, 1fr);
+  gap: 16px;
+  padding: 0 20px 20px 4px;
+  min-height: 0;
+}
+.panel {
+  background: linear-gradient(180deg, var(--panel-top), var(--panel) 120px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  padding: 18px 20px 20px;
+  min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  position: relative;
+}
+.ph { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.ph h2 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: -.005em; }
+.ph .sub { margin: 1px 0 0; font-size: 12px; color: var(--ink-3); }
+
+.cta {
+  background: var(--accent); color: var(--accent-ink); border: 0;
+  border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 500;
+  text-decoration: none; white-space: nowrap;
+  box-shadow: 0 0 22px rgba(212,241,90,.22);
+}
+.cta:hover { filter: brightness(1.06); }
+
+/* ---------- headline block ---------- */
+.hero { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.hero .num { font-size: 48px; font-weight: 600; line-height: 1; letter-spacing: -.025em; }
+.hero .num small { font-size: 16px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; margin-left: 6px; }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--ink-2);
+  padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--raised);
+}
+.pill .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
+.pill .dot svg { width: 11px; height: 11px; stroke-width: 2.4; }
+
+.span { margin-top: 14px; }
+.span .bar { display: flex; gap: 3px; height: 4px; }
+.span .bar i { display: block; height: 100%; border-radius: 4px; }
+.span .marks { position: relative; height: 18px; margin-top: 6px; font-size: 11.5px; color: var(--ink-3); }
+.span .marks span { position: absolute; top: 0; white-space: nowrap; }
+.span .marks b { color: var(--ink); font-weight: 500; }
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; }
+.tile {
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-tile);
+  padding: 9px 12px 9px 14px; position: relative;
+  display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 2px 8px;
+}
+.tile::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--tick); }
+.tile .lbl { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.tile .lbl svg.i { width: 13px; height: 13px; color: var(--ink-3); }
+.tile .val { font-size: 19px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; }
+.tile .val small { font-size: 12px; font-weight: 500; color: var(--ink-2); margin-left: 3px; letter-spacing: 0; }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: var(--r-chip);
+  background: rgba(255,255,255,.06); color: var(--ink-2); white-space: nowrap;
+}
+.chip svg.i { width: 12px; height: 12px; stroke-width: 2.2; }
+.chip.warn { background: rgba(240,180,60,.12); color: var(--warn); }
+.chip.bad { background: rgba(242,118,107,.12); color: var(--bad); }
+.chip.good { background: rgba(111,212,154,.1); color: var(--good); }
+
+/* ---------- ships chart ---------- */
+.chart { position: relative; flex: 1; min-height: 0; margin-top: 8px; }
+.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart:focus-visible { outline-offset: 4px; }
+.axis text { fill: var(--ink-3); font: 400 11px var(--sans); font-variant-numeric: tabular-nums; }
+.legend { display: flex; justify-content: center; gap: 22px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend b { color: var(--ink); font-weight: 600; }
+.key { width: 22px; height: 10px; position: relative; display: inline-block; }
+.key::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 2px; border-radius: 2px; background: var(--c); }
+.key::after { content: ""; position: absolute; left: 7px; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--panel); }
+.tip {
+  position: absolute; pointer-events: none; z-index: 5;
+  background: rgba(36,36,40,.96); border: 1px solid var(--line-2); border-radius: 10px;
+  padding: 8px 10px; min-width: 120px; font-size: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  opacity: 0; transition: opacity .12s;
+}
+.tip.on { opacity: 1; }
+.tip .th { color: var(--ink-3); margin-bottom: 4px; }
+.tip .tr { display: flex; align-items: center; gap: 8px; }
+.tip .tr i { width: 12px; height: 2px; border-radius: 2px; background: var(--c); }
+.tip .tr b { font-weight: 600; min-width: 10px; font-variant-numeric: tabular-nums; }
+.tip .tr span { color: var(--ink-2); }
+
+/* ---------- needs + contract ---------- */
+.count { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 6px; background: rgba(240,180,60,.14); color: var(--warn); font-size: 12px; font-weight: 600; margin-left: 8px; vertical-align: 2px; }
+.needs { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.need {
+  display: grid; grid-template-columns: 30px minmax(0,1fr) auto; gap: 12px; align-items: center;
+  padding: 6px 8px 6px 10px; border-radius: var(--r-tile); background: var(--raised); border: 1px solid var(--line);
+}
+.need .ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: rgba(240,180,60,.12); color: var(--warn); }
+.need .t { font-weight: 500; font-size: 13px; line-height: 1.35; }
+.need .k { color: var(--warn); font-weight: 500; }
+.need .side { display: flex; align-items: center; gap: 10px; }
+.need .age { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.btn {
+  border: 1px solid var(--line-2); background: transparent; border-radius: 8px;
+  padding: 5px 11px; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+
+.sect { display: flex; align-items: baseline; justify-content: space-between; margin-top: 12px; }
+.sect h3 { margin: 0; font-size: 14px; font-weight: 500; }
+.sect span { font-size: 12px; color: var(--ink-3); }
+table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 8px; font-size: 12.5px; }
+thead th {
+  text-align: left; font-weight: 500; font-size: 11.5px; color: var(--ink-3);
+  background: var(--raised); padding: 7px 10px;
+}
+thead th:first-child { border-radius: 8px 0 0 8px; }
+thead th:last-child { border-radius: 0 8px 8px 0; text-align: right; }
+tbody td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink-2); }
+tbody tr:last-child td { border-bottom: 0; }
+td.when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.when b { display: block; color: var(--ink); font-weight: 500; }
+td.when span { font-size: 11.5px; color: var(--ink-3); }
+td.fact { color: var(--ink); white-space: nowrap; }
+td.read { text-align: right; white-space: nowrap; }
+
+/* ---------- map ---------- */
+.legend-map { display: flex; gap: 14px; font-size: 11.5px; color: var(--ink-3); flex-wrap: wrap; justify-content: flex-end; }
+.legend-map span { display: inline-flex; align-items: center; gap: 5px; }
+.legend-map svg.i { width: 13px; height: 13px; }
+.lightdot { width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px 2px rgba(255,255,255,.7); }
+.map { position: relative; flex: 1; min-height: 340px; margin-top: 12px; }
+.map > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.area {
+  position: absolute; width: 196px; z-index: 2;
+  background: linear-gradient(180deg, #29292e, #232327);
+  border: 1px solid var(--line-2); border-radius: 13px;
+  padding: 10px 12px 11px;
+}
+.area.tl { left: 0; top: 0; }
+.area.tr { right: 0; top: 0; }
+.area.br { right: 0; bottom: 0; }
+.area.bl { left: 0; bottom: 0; }
+.area .h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.area .n { font-weight: 600; font-size: 13.5px; }
+.area .p { font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
+.area .agents { display: flex; align-items: center; gap: 8px; margin-top: 9px; min-height: 26px; }
+.area .agents .stack { display: flex; }
+.area .agents .stack .av + .av { margin-left: -6px; }
+.area .agents .stack .av { --ring: #27272b; }
+.area .agents small { font-size: 11.5px; color: var(--ink-3); }
+.area.collide { border-color: rgba(240,180,60,.55); box-shadow: 0 0 0 3px rgba(240,180,60,.08), 0 0 28px rgba(240,180,60,.12); }
+.area.collide .stack .av { --ring: var(--warn); }
+.collision { display: flex; gap: 6px; align-items: flex-start; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-2); line-height: 1.35; }
+.collision svg.i { color: var(--warn); width: 14px; height: 14px; margin-top: 1px; }
+.collision b { color: var(--warn); font-weight: 500; }
+
+.edge-label { position: absolute; z-index: 3; font-size: 11.5px; color: var(--ink-2); max-width: 230px; }
+.edge-label.h { transform: translateX(-50%); text-align: center; }
+.edge-label.v-r { transform: translateY(-50%); text-align: right; }
+.edge-label.live { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; }
+.edge-label.v-l { transform: translateY(-50%); text-align: left; }
+.edge-label.up { transform: translate(-50%, -100%); text-align: center; }
+.factpill {
+  display: inline-block; font-family: var(--mono); font-size: 11.5px; color: var(--ink);
+  padding: 2px 8px; border-radius: 6px; background: #2a2a2f; border: 1px solid var(--line-2);
+}
+.edge-label.stale .factpill { border-color: rgba(240,180,60,.5); }
+.edge-label.live .factpill { border-color: rgba(255,255,255,.4); box-shadow: 0 0 14px rgba(255,255,255,.12); }
+.note { display: flex; gap: 6px; align-items: flex-start; justify-content: center; margin-top: 5px; line-height: 1.35; }
+.note svg.i { width: 14px; height: 14px; color: var(--warn); margin-top: 1px; }
+.note b { color: var(--warn); font-weight: 500; }
+.receipts { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.receipts > span { display: inline-flex; align-items: center; gap: 5px; }
+.receipts .stack { display: inline-flex; }
+.receipts .stack .av + .av { margin-left: -5px; }
+.receipts .av { --ring: var(--panel); position: relative; }
+.receipts .seen svg.i { width: 13px; height: 13px; color: var(--good); }
+.receipts .unseen .av { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1.5px var(--c); }
+.receipts .unseen svg.i { width: 13px; height: 13px; color: var(--warn); }
+
+@media (max-width: 1180px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; min-height: 0; }
+  .mark, .rail { display: none; }
+  .top { grid-column: 1; grid-row: 1; flex-wrap: wrap; padding: 16px; }
+  .people { flex-wrap: wrap; }
+  .grid { grid-column: 1; grid-row: 2; grid-template-columns: 1fr; grid-template-rows: auto; padding: 0 16px 16px; }
+  .panel.ships { min-height: 300px; }
+  .map { min-height: 480px; }
+}
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: 1fr; }
+  .need { grid-template-columns: 30px minmax(0,1fr); }
+  .need .side { grid-column: 2; }
+  .area { width: 150px; }
+  .map { min-height: 560px; }
+  .person { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tip { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="mark" aria-hidden="true"><span><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><path d="M6 7v2a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 13v4"/></svg></span></div>
+  <aside class="rail">
+    <nav aria-label="Pages">
+      <a href="#" aria-current="page" aria-label="Team"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></a>
+      <a href="#map" aria-label="Map"><svg class="i" viewBox="0 0 24 24"><path d="M9 4 3 6.5v13.5L9 17.5l6 2.5 6-2.5V4l-6 2.5L9 4zM9 4v13.5M15 6.5V20"/></svg></a>
+      <a href="#contract" aria-label="Contract"><svg class="i" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg></a>
+      <a href="#ships" aria-label="Ships"><svg class="i" viewBox="0 0 24 24"><path d="M4 18 9.5 12.5 13 16l7-8M15 8h5v5"/></svg></a>
+      <a href="#needs" aria-label="Needs a human"><svg class="i" viewBox="0 0 24 24"><path d="M18 11V7a2 2 0 0 0-4 0M14 10V5a2 2 0 0 0-4 0v5M10 10V6.5a2 2 0 0 0-4 0V14a7 7 0 0 0 7 7h1a6 6 0 0 0 6-6v-4a2 2 0 0 0-4 0"/></svg></a>
+    </nav>
+  </aside>
+
+  <header class="top">
+    <div class="title">
+      <h1 id="project"></h1>
+      <p id="event"></p>
+    </div>
+    <ul class="people" id="people" aria-label="People"></ul>
+  </header>
+
+  <main class="grid">
+    <section class="panel budget" aria-labelledby="h-time">
+      <div class="ph">
+        <h2 id="h-time">Time to deadline</h2>
+        <a class="cta" href="#needs" id="cta"></a>
+      </div>
+      <div class="hero">
+        <div class="num" id="timeLeft"></div>
+        <span class="pill" id="freeze"></span>
+      </div>
+      <div class="span" id="span"></div>
+      <div class="tiles" id="tiles"></div>
+    </section>
+
+    <section class="panel ships" id="ships" aria-labelledby="h-ships">
+      <div class="ph">
+        <div>
+          <h2 id="h-ships">Ships per person</h2>
+          <p class="sub" id="ships-sub"></p>
+        </div>
+      </div>
+      <div class="chart" id="chart" tabindex="0" role="img" aria-describedby="ships-table">
+        <div class="tip" id="tip" aria-hidden="true"></div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <table class="sr-only" id="ships-table"></table>
+    </section>
+
+    <section class="panel" id="needs" aria-labelledby="h-needs">
+      <div class="ph">
+        <div>
+          <h2 id="h-needs">Needs a human<span class="count" id="needs-count"></span></h2>
+        </div>
+      </div>
+      <ul class="needs" id="needs-list"></ul>
+      <div class="sect" id="contract">
+        <h3>Contract history</h3>
+        <span id="contract-now"></span>
+      </div>
+      <table aria-label="Contract history">
+        <thead><tr><th scope="col">When</th><th scope="col">Fact</th><th scope="col">Change</th><th scope="col">Read</th></tr></thead>
+        <tbody id="contract-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel" id="map-panel" aria-labelledby="h-map">
+      <div class="ph">
+        <div>
+          <h2 id="h-map">Codebase map</h2>
+          <p class="sub">Areas, who is in them, and the contract paths between them.</p>
+        </div>
+        <div class="legend-map" aria-hidden="true">
+          <span><i class="lightdot"></i>Message in flight</span>
+          <span style="color:var(--warn)"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3zM12 10v4M12 17.2v.1"/></svg><span style="color:var(--ink-3)">Stale or collision</span></span>
+        </div>
+      </div>
+      <div class="map" id="map">
+        <svg id="map-svg" aria-hidden="true"></svg>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  "use strict";
+  var T = window.TEAM;
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- helpers ---------- */
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function svg(tag, attrs) {
+    var n = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    return n;
+  }
+  // Icons are static strings authored here; data never goes through innerHTML.
+  var ICON = {
+    hand: '<path d="M18 11V7a2 2 0 0 0-4 0M14 10V5a2 2 0 0 0-4 0v5M10 10V6.5a2 2 0 0 0-4 0V14a7 7 0 0 0 7 7h1a6 6 0 0 0 6-6v-4a2 2 0 0 0-4 0"/>',
+    warn: '<path d="M12 3 2.5 20h19L12 3zM12 10v4M12 17.2v.1"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>',
+    x: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+    activity: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    ship: '<path d="M4 18 9.5 12.5 13 16l7-8M15 8h5v5"/>',
+    doc: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>',
+    approve: '<path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6l-8-3z"/><path d="m8.8 12 2.3 2.3 4.2-4.3"/>',
+    question: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.8M12 17.2v.1"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+    eyeoff: '<path d="M3 3l18 18M10.6 6a9.6 9.6 0 0 1 1.4-.1c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4M6.6 6.9A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.6-1.3M9.9 10a2.8 2.8 0 0 0 4 4"/>',
+    minus: '<circle cx="12" cy="12" r="9"/><path d="M8.5 12h7"/>',
+    bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>'
+  };
+  function icon(name) {
+    var s = svg("svg", { "class": "i", viewBox: "0 0 24 24", "aria-hidden": "true" });
+    s.innerHTML = ICON[name];
+    return s;
+  }
+  var people = {};
+  T.people.forEach(function (p) { people[p.id] = p; });
+  function personColor(id) { var p = people[id]; return "var(--p" + (p ? p.color : 1) + ")"; }
+  function avatar(id, size) {
+    var p = people[id];
+    var a = el("span", "av" + (size ? " " + size : ""), p ? p.initial : "?");
+    a.style.setProperty("--c", personColor(id));
+    a.title = p ? p.name : id;
+    a.setAttribute("aria-hidden", "true");
+    return a;
+  }
+  function stateBadge(kind, words) {
+    var map = { waiting: "hand", working: "activity", failing: "x", passing: "check", none: "minus", warn: "warn", bad: "x", good: "check" };
+    var s = el("span", "state " + kind);
+    s.appendChild(icon(map[kind] || "activity"));
+    s.appendChild(document.createTextNode(words));
+    return s;
+  }
+
+  /* ---------- clock math (all from data.js) ---------- */
+  function parseClock(s) {
+    var m = /^(\d+):(\d+)\s*(AM|PM)$/i.exec(s.trim());
+    var h = (+m[1]) % 12 + (m[3].toUpperCase() === "PM" ? 12 : 0);
+    return h * 60 + (+m[2]);
+  }
+  function fmtClock(min) {
+    var h = Math.floor(min / 60) % 24, m = min % 60;
+    var ap = h >= 12 ? "PM" : "AM";
+    var hh = h % 12 === 0 ? 12 : h % 12;
+    return hh + ":" + (m < 10 ? "0" : "") + m + " " + ap;
+  }
+  var nowMin = parseClock(T.now);
+  var leftMin = T.timeLeft.h * 60 + T.timeLeft.m;
+  var deadline = nowMin + leftMin;
+  var freezeMin = parseInt(T.freezeIn, 10);
+  var freezeAt = nowMin + freezeMin;
+  var startMin = 19 * 60; // activity buckets start at 7 PM (data.js: "7 PM .. now")
+
+  /* ---------- top bar ---------- */
+  document.getElementById("project").textContent = T.project;
+  var ev = document.getElementById("event");
+  ev.appendChild(document.createTextNode(T.event + ", live at "));
+  ev.appendChild(el("b", null, T.now));
+
+  var pl = document.getElementById("people");
+  T.people.forEach(function (p) {
+    var li = el("li", "person");
+    li.appendChild(avatar(p.id, "lg"));
+    var who = el("div", "who");
+    var r1 = el("div", "row1");
+    r1.appendChild(el("span", "name", p.name));
+    r1.appendChild(stateBadge(p.state, p.stateText));
+    if (p.unread) r1.appendChild(el("span", "unread", p.unread + " unread"));
+    who.appendChild(r1);
+    var d = el("div", "doing", p.doing);
+    d.title = p.doing + " (" + p.file + ")";
+    who.appendChild(d);
+    li.appendChild(who);
+    pl.appendChild(li);
+  });
+
+  /* ---------- headline block ---------- */
+  var cta = document.getElementById("cta");
+  cta.textContent = "See the " + T.stats.needHuman + " asks";
+  var tl = document.getElementById("timeLeft");
+  tl.appendChild(document.createTextNode(T.timeLeft.h + "h " + T.timeLeft.m + "m"));
+  tl.appendChild(el("small", null, "left"));
+  var fr = document.getElementById("freeze");
+  var dot = el("span", "dot"); dot.appendChild(icon("clock")); fr.appendChild(dot);
+  fr.appendChild(document.createTextNode("Code freeze in " + T.freezeIn + ", deadline " + fmtClock(deadline)));
+
+  (function span() {
+    var host = document.getElementById("span");
+    var total = deadline - startMin;
+    var segs = [
+      { name: "Since 7 PM", min: nowMin - startMin, color: "#55555d" },
+      { name: "Until code freeze", min: freezeMin, color: "var(--accent)" },
+      { name: "Freeze to deadline", min: leftMin - freezeMin, color: "rgba(255,255,255,.32)" }
+    ];
+    var bar = el("div", "bar");
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", segs.map(function (s) { return s.name + ": " + s.min + " min"; }).join(", "));
+    segs.forEach(function (s) {
+      if (s.min <= 0) return;
+      var i = el("i"); i.style.flex = s.min + " 1 0"; i.style.background = s.color;
+      i.title = s.name + ", " + s.min + " min";
+      if (s.color === "var(--accent)") i.style.boxShadow = "0 0 12px rgba(212,241,90,.55)";
+      bar.appendChild(i);
+    });
+    host.appendChild(bar);
+    var marks = el("div", "marks");
+    function mark(pct, align, label, strong) {
+      var s = el("span");
+      s.style.left = pct + "%";
+      if (align === "end") s.style.transform = "translateX(-100%)";
+      if (strong) s.appendChild(el("b", null, strong + " "));
+      s.appendChild(document.createTextNode(label));
+      marks.appendChild(s);
+    }
+    mark(0, "start", fmtClock(startMin));
+    mark((nowMin - startMin) / total * 100, "end", T.now, "Now");
+    mark((freezeAt - startMin) / total * 100, "start", fmtClock(freezeAt), "Freeze");
+    mark(100, "end", fmtClock(deadline));
+    host.appendChild(marks);
+  })();
+
+  (function tiles() {
+    var host = document.getElementById("tiles");
+    var S = T.stats;
+    var last = T.contract[0];
+    var oldest = T.needs.slice().sort(function (a, b) { return parseInt(b.age, 10) - parseInt(a.age, 10); })[0].age;
+    function tile(o) {
+      var t = el("div", "tile");
+      t.style.setProperty("--tick", o.tick);
+      var l = el("div", "lbl"); l.appendChild(icon(o.icon)); l.appendChild(document.createTextNode(o.label));
+      t.appendChild(l);
+      var v = el("div", "val", o.value);
+      if (o.unit) v.appendChild(el("small", null, o.unit));
+      t.appendChild(v);
+      if (o.chip) t.appendChild(o.chip);
+      host.appendChild(t);
+    }
+    function chip(kind, ic, words) {
+      var c = el("span", "chip" + (kind ? " " + kind : ""));
+      if (ic) c.appendChild(icon(ic));
+      c.appendChild(document.createTextNode(words));
+      return c;
+    }
+    // ships: sparkline of the buckets, current bucket in the accent
+    var sp = svg("svg", { width: 72, height: 22, viewBox: "0 0 72 22", role: "img", "aria-label": "Ships per bucket: " + S.shipsPerHour.join(", ") });
+    var max = Math.max.apply(null, S.shipsPerHour);
+    var pts = S.shipsPerHour.map(function (v, i) { return [4 + i * (64 / (S.shipsPerHour.length - 1)), 19 - v / max * 15]; });
+    sp.appendChild(svg("polyline", { points: pts.map(function (p) { return p.join(","); }).join(" "), fill: "none", stroke: "#6b6b74", "stroke-width": 1.5, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    var lp = pts[pts.length - 1];
+    sp.appendChild(svg("circle", { cx: lp[0], cy: lp[1], r: 3, fill: "var(--accent)" }));
+
+    tile({ label: "Ships", icon: "ship", value: String(S.ships), tick: "var(--accent)", chip: sp });
+    tile({ label: "Contract version", icon: "doc", value: "v" + S.contractVersion, tick: "#e9e9ec",
+      chip: chip(null, "eye", last.fact + ": " + last.read) });
+    tile({ label: "Need a human", icon: "hand", value: String(S.needHuman), tick: "var(--warn)",
+      chip: chip("warn", "hand", "Oldest " + oldest) });
+    tile({ label: "Checks", icon: "check", value: String(S.checks.passing), unit: "passing", tick: "var(--good)",
+      chip: S.checks.failing ? chip("bad", "x", S.checks.failing + " failing") : chip("good", "check", "All passing") });
+  })();
+
+  /* ---------- ships per person chart ---------- */
+  var series = T.activity.map(function (a) { return { id: a.person, values: a.values, total: a.values.reduce(function (s, v) { return s + v; }, 0) }; });
+  var nBuckets = series[0].values.length;
+  function bucketName(i) {
+    if (i === 0) return "7 PM, bucket 1 of " + nBuckets;
+    if (i === nBuckets - 1) return "Now, bucket " + nBuckets + " of " + nBuckets;
+    return "Bucket " + (i + 1) + " of " + nBuckets;
+  }
+  document.getElementById("ships-sub").textContent = T.stats.ships + " ships since 7 PM, in " + nBuckets + " buckets up to now";
+
+  (function legend() {
+    var host = document.getElementById("legend");
+    series.forEach(function (s) {
+      var sp = el("span");
+      var k = el("i", "key"); k.style.setProperty("--c", personColor(s.id)); sp.appendChild(k);
+      sp.appendChild(document.createTextNode(people[s.id].name + " "));
+      sp.appendChild(el("b", null, String(s.total)));
+      host.appendChild(sp);
+    });
+    var tb = document.getElementById("ships-table");
+    var cap = el("caption", null, "Ships per person per bucket, 7 PM to now"); tb.appendChild(cap);
+    var hr = el("tr"); hr.appendChild(el("th", null, "Person"));
+    for (var i = 0; i < nBuckets; i++) hr.appendChild(el("th", null, bucketName(i)));
+    hr.appendChild(el("th", null, "Total"));
+    tb.appendChild(hr);
+    series.forEach(function (s) {
+      var r = el("tr"); r.appendChild(el("th", null, people[s.id].name));
+      s.values.forEach(function (v) { r.appendChild(el("td", null, String(v))); });
+      r.appendChild(el("td", null, String(s.total)));
+      tb.appendChild(r);
+    });
+  })();
+
+  function monotone(pts) {
+    var n = pts.length, i;
+    if (n < 2) return "";
+    var m = [], t = [];
+    for (i = 0; i < n - 1; i++) m.push((pts[i + 1][1] - pts[i][1]) / (pts[i + 1][0] - pts[i][0]));
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (i = 1; i < n - 1; i++) t[i] = (m[i - 1] * m[i] <= 0) ? 0 : (m[i - 1] + m[i]) / 2;
+    for (i = 0; i < n - 1; i++) {
+      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+      var a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+      if (s > 9) { var tau = 3 / Math.sqrt(s); t[i] = tau * a * m[i]; t[i + 1] = tau * b * m[i]; }
+    }
+    var d = "M" + pts[0][0] + "," + pts[0][1];
+    for (i = 0; i < n - 1; i++) {
+      var h = (pts[i + 1][0] - pts[i][0]) / 3;
+      d += "C" + (pts[i][0] + h) + "," + (pts[i][1] + t[i] * h) + " " + (pts[i + 1][0] - h) + "," + (pts[i + 1][1] - t[i + 1] * h) + " " + pts[i + 1][0] + "," + pts[i + 1][1];
+    }
+    return d;
+  }
+
+  var chartHost = document.getElementById("chart");
+  var tip = document.getElementById("tip");
+  var chartState = null;
+  chartHost.setAttribute("aria-label", "Line chart of ships per person per bucket. " +
+    series.map(function (s) { return people[s.id].name + ": " + s.values.join(", "); }).join(". "));
+
+  function drawShips() {
+    var old = chartHost.querySelector("svg"); if (old) old.remove();
+    var W = chartHost.clientWidth, H = chartHost.clientHeight;
+    if (W < 50 || H < 50) return;
+    var M = { l: 26, r: 8, t: 10, b: 24 };
+    var ymax = Math.max(1, Math.max.apply(null, series.map(function (s) { return Math.max.apply(null, s.values); })));
+    var step = (W - M.l - M.r) / nBuckets;
+    function x(i) { return M.l + (i + 0.5) * step; }
+    function y(v) { return M.t + (1 - v / ymax) * (H - M.t - M.b); }
+    var s = svg("svg", { viewBox: "0 0 " + W + " " + H, "aria-hidden": "true" });
+    var defs = svg("defs", {});
+    series.forEach(function (se, k) {
+      var g = svg("linearGradient", { id: "wash" + k, x1: 0, y1: 0, x2: 0, y2: 1 });
+      g.appendChild(svg("stop", { offset: "0", "stop-color": getComputedStyle(document.documentElement).getPropertyValue("--p" + people[se.id].color).trim(), "stop-opacity": ".16" }));
+      g.appendChild(svg("stop", { offset: "1", "stop-color": getComputedStyle(document.documentElement).getPropertyValue("--p" + people[se.id].color).trim(), "stop-opacity": "0" }));
+      defs.appendChild(g);
+    });
+    var bandG = svg("linearGradient", { id: "nowband", x1: 0, y1: 0, x2: 0, y2: 1 });
+    bandG.appendChild(svg("stop", { offset: "0", "stop-color": "#d4f15a", "stop-opacity": ".13" }));
+    bandG.appendChild(svg("stop", { offset: "1", "stop-color": "#d4f15a", "stop-opacity": ".02" }));
+    defs.appendChild(bandG);
+    s.appendChild(defs);
+
+    // "now" band, like the reference's highlighted column
+    s.appendChild(svg("rect", { x: x(nBuckets - 1) - step * 0.32, y: M.t, width: step * 0.64, height: H - M.t - M.b, rx: 6, fill: "url(#nowband)" }));
+
+    var ax = svg("g", { "class": "axis" });
+    for (var v = 0; v <= ymax; v++) {
+      ax.appendChild(svg("line", { x1: M.l, x2: W - M.r, y1: y(v), y2: y(v), stroke: "rgba(255,255,255,.06)", "stroke-width": 1 }));
+      var tx = svg("text", { x: M.l - 10, y: y(v) + 4, "text-anchor": "end" }); tx.textContent = String(v); ax.appendChild(tx);
+    }
+    for (var i = 0; i < nBuckets; i++) {
+      var lbl = i === 0 ? "7 PM" : (i === nBuckets - 1 ? "Now" : "");
+      if (lbl) { var t2 = svg("text", { x: x(i), y: H - 6, "text-anchor": "middle" }); t2.textContent = lbl; ax.appendChild(t2); }
+      else ax.appendChild(svg("line", { x1: x(i), x2: x(i), y1: H - M.b + 4, y2: H - M.b + 8, stroke: "rgba(255,255,255,.18)" }));
+    }
+    s.appendChild(ax);
+
+    var base = y(0);
+    series.forEach(function (se, k) {
+      var pts = se.values.map(function (v, i) { return [x(i), y(v)]; });
+      var d = monotone(pts);
+      s.appendChild(svg("path", { d: d + "L" + pts[pts.length - 1][0] + "," + base + "L" + pts[0][0] + "," + base + "Z", fill: "url(#wash" + k + ")" }));
+    });
+    series.forEach(function (se) {
+      var pts = se.values.map(function (v, i) { return [x(i), y(v)]; });
+      s.appendChild(svg("path", { d: monotone(pts), fill: "none", stroke: personColor(se.id), "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    });
+    // end dots with a surface ring
+    series.forEach(function (se) {
+      var lv = se.values[nBuckets - 1];
+      s.appendChild(svg("circle", { cx: x(nBuckets - 1), cy: y(lv), r: 4, fill: personColor(se.id), stroke: "#1b1b1e", "stroke-width": 2 }));
+    });
+
+    var hover = svg("g", { opacity: 0 });
+    var cross = svg("line", { y1: M.t, y2: H - M.b, stroke: "rgba(255,255,255,.35)", "stroke-width": 1 });
+    hover.appendChild(cross);
+    var hdots = series.map(function (se) {
+      var c = svg("circle", { r: 4.5, fill: personColor(se.id), stroke: "#1b1b1e", "stroke-width": 2 });
+      hover.appendChild(c); return c;
+    });
+    s.appendChild(hover);
+    var hit = svg("rect", { x: M.l, y: 0, width: W - M.l - M.r, height: H, fill: "transparent" });
+    hit.style.pointerEvents = "all";
+    s.appendChild(hit);
+    chartHost.insertBefore(s, tip);
+    chartState = { x: x, y: y, step: step, M: M, W: W, H: H, hover: hover, cross: cross, hdots: hdots, idx: -1 };
+
+    hit.addEventListener("pointermove", function (e) {
+      var r = s.getBoundingClientRect();
+      var px = (e.clientX - r.left) * (W / r.width);
+      showBucket(Math.max(0, Math.min(nBuckets - 1, Math.floor((px - M.l) / step))));
+    });
+    hit.addEventListener("pointerleave", hideBucket);
+  }
+  function showBucket(i) {
+    var c = chartState; if (!c) return;
+    c.idx = i;
+    c.hover.setAttribute("opacity", 1);
+    c.cross.setAttribute("x1", c.x(i)); c.cross.setAttribute("x2", c.x(i));
+    series.forEach(function (se, k) { c.hdots[k].setAttribute("cx", c.x(i)); c.hdots[k].setAttribute("cy", c.y(se.values[i])); });
+    tip.textContent = "";
+    tip.appendChild(el("div", "th", bucketName(i)));
+    series.forEach(function (se) {
+      var r = el("div", "tr");
+      var k = el("i"); k.style.setProperty("--c", personColor(se.id)); r.appendChild(k);
+      r.appendChild(el("b", null, String(se.values[i])));
+      r.appendChild(el("span", null, people[se.id].name));
+      tip.appendChild(r);
+    });
+    tip.classList.add("on");
+    var tw = tip.offsetWidth;
+    var left = c.x(i) + 14;
+    if (left + tw > c.W) left = c.x(i) - 14 - tw;
+    tip.style.left = left + "px";
+    tip.style.top = (c.M.t + 4) + "px";
+  }
+  function hideBucket() {
+    if (!chartState) return;
+    chartState.hover.setAttribute("opacity", 0);
+    chartState.idx = -1;
+    tip.classList.remove("on");
+  }
+  chartHost.addEventListener("focus", function () { showBucket(nBuckets - 1); });
+  chartHost.addEventListener("blur", hideBucket);
+  chartHost.addEventListener("keydown", function (e) {
+    if (!chartState) return;
+    var i = chartState.idx < 0 ? nBuckets - 1 : chartState.idx;
+    if (e.key === "ArrowLeft") { showBucket(Math.max(0, i - 1)); e.preventDefault(); }
+    if (e.key === "ArrowRight") { showBucket(Math.min(nBuckets - 1, i + 1)); e.preventDefault(); }
+    if (e.key === "Escape") hideBucket();
+  });
+
+  /* ---------- needs a human ---------- */
+  (function needs() {
+    document.getElementById("needs-count").textContent = String(T.needs.length);
+    var host = document.getElementById("needs-list");
+    var kinds = {
+      blocked: { icon: "question", word: "Blocked", action: "Answer" },
+      stale: { icon: "warn", word: "Stale", action: "Update" },
+      approve: { icon: "approve", word: "Approval", action: "Review" }
+    };
+    T.needs.forEach(function (n) {
+      var k = kinds[n.kind] || { icon: "hand", word: "Needs a human", action: "Open" };
+      var li = el("li", "need");
+      var ic = el("span", "ic"); ic.appendChild(icon(k.icon)); li.appendChild(ic);
+      var body = el("div");
+      var t = el("div", "t");
+      t.appendChild(el("span", "k", k.word + ": "));
+      t.appendChild(document.createTextNode(n.title));
+      body.appendChild(t);
+      li.title = n.detail;
+      li.appendChild(body);
+      var side = el("div", "side");
+      side.appendChild(el("span", "age", n.age + " ago"));
+      var b = el("button", "btn", k.action); b.type = "button";
+      b.setAttribute("aria-label", k.action + " (for " + n.who + "): " + n.title + ". " + n.detail);
+      side.appendChild(b);
+      li.appendChild(side);
+      host.appendChild(li);
+    });
+  })();
+
+  /* ---------- contract table ---------- */
+  (function contract() {
+    document.getElementById("contract-now").textContent = "Now on v" + T.stats.contractVersion;
+    var tb = document.getElementById("contract-body");
+    T.contract.forEach(function (c) {
+      var tr = el("tr");
+      var w = el("td", "when"); w.appendChild(el("b", null, c.time)); w.appendChild(el("span", null, c.who)); tr.appendChild(w);
+      tr.appendChild(el("td", "fact mono", c.fact));
+      tr.appendChild(el("td", null, c.text));
+      var r = el("td", "read");
+      var m = /^(\d+) of (\d+)/.exec(c.read || "");
+      if (!m) { var dash = el("span", null, "Not tracked"); dash.style.color = "var(--ink-3)"; r.appendChild(dash); }
+      else if (m[1] === m[2]) r.appendChild(stateBadge("good", c.read));
+      else r.appendChild(stateBadge("warn", c.read));
+      tr.appendChild(r);
+      tb.appendChild(tr);
+    });
+  })();
+
+  /* ---------- the map ---------- */
+  var mapHost = document.getElementById("map");
+  var mapSvg = document.getElementById("map-svg");
+  var slots = ["tl", "tr", "br", "bl"];
+  var areaEls = {};
+  T.areas.forEach(function (a, i) {
+    var card = el("div", "area " + (slots[i] || "tl") + (a.collision ? " collide" : ""));
+    card.title = a.what + " (owner: " + a.owner + ")";
+    var h = el("div", "h");
+    h.appendChild(el("span", "n", a.id));
+    var ck = a.check === "passing" ? stateBadge("passing", "passing") : a.check === "failing" ? stateBadge("failing", "failing") : stateBadge("none", "no checks");
+    h.appendChild(ck);
+    card.appendChild(h);
+    card.appendChild(el("div", "p mono", a.path));
+    var ag = el("div", "agents");
+    if (a.agents.length) {
+      var st = el("span", "stack");
+      a.agents.forEach(function (id) { st.appendChild(avatar(id)); });
+      ag.appendChild(st);
+      ag.appendChild(el("small", null, "Pushed " + a.lastPush));
+    } else {
+      ag.appendChild(el("small", null, "No agent here, pushed " + a.lastPush));
+    }
+    card.appendChild(ag);
+    if (a.collision) {
+      var c = el("div", "collision");
+      c.appendChild(icon("warn"));
+      var txt = el("span");
+      txt.appendChild(el("b", null, "Collision: "));
+      txt.appendChild(document.createTextNode(a.agents.length + " agents in "));
+      txt.appendChild(el("span", "mono", a.collision));
+      c.appendChild(txt);
+      card.appendChild(c);
+    }
+    mapHost.appendChild(card);
+    areaEls[a.id] = card;
+  });
+
+  var labelEls = [];
+  var live = null; // { path, len }
+
+  function rectOf(node, origin) {
+    var r = node.getBoundingClientRect();
+    return { l: r.left - origin.left, t: r.top - origin.top, r: r.right - origin.left, b: r.bottom - origin.top,
+             cx: (r.left + r.right) / 2 - origin.left, cy: (r.top + r.bottom) / 2 - origin.top };
+  }
+
+  function drawMap() {
+    labelEls.forEach(function (n) { n.remove(); });
+    labelEls = [];
+    mapSvg.textContent = "";
+    var o = mapHost.getBoundingClientRect();
+    var W = o.width, H = o.height;
+    mapSvg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    var cx = W / 2, cy = H / 2;
+
+    var defs = svg("defs", {});
+    [["arr", "rgba(255,255,255,.4)"], ["arr-stale", "#f0b43c"], ["arr-live", "rgba(255,255,255,.85)"]].forEach(function (m) {
+      var mk = svg("marker", { id: m[0], viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 8, markerHeight: 8, orient: "auto", markerUnits: "userSpaceOnUse" });
+      mk.appendChild(svg("path", { d: "M2 1.5 8 5 2 8.5", fill: "none", stroke: m[1], "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+      defs.appendChild(mk);
+    });
+    var glow = svg("filter", { id: "glow", x: "-50%", y: "-50%", width: "200%", height: "200%" });
+    glow.appendChild(svg("feGaussianBlur", { stdDeviation: 3.5 }));
+    defs.appendChild(glow);
+    mapSvg.appendChild(defs);
+
+    var rects = {};
+    T.areas.forEach(function (a) { rects[a.id] = rectOf(areaEls[a.id], o); });
+
+    // radar grid: concentric rings through the area centres, plus spokes
+    var ring = svg("g", {});
+    var centres = T.areas.map(function (a) { return [rects[a.id].cx, rects[a.id].cy]; });
+    [0.25, 0.5, 0.75, 1].forEach(function (f) {
+      var pts = centres.map(function (p) { return (cx + (p[0] - cx) * f) + "," + (cy + (p[1] - cy) * f); }).join(" ");
+      ring.appendChild(svg("polygon", { points: pts, fill: f === 0.25 ? "rgba(212,241,90,.025)" : "none", stroke: "rgba(255,255,255," + (f === 1 ? ".035" : ".055") + ")", "stroke-width": 1, "stroke-linejoin": "round" }));
+    });
+    centres.forEach(function (p) { ring.appendChild(svg("line", { x1: cx, y1: cy, x2: p[0], y2: p[1], stroke: "rgba(255,255,255,.04)", "stroke-width": 1 })); });
+    mapSvg.appendChild(ring);
+
+    live = null;
+    T.edges.forEach(function (e) {
+      var A = rects[e.from], B = rects[e.to];
+      if (!A || !B) return;
+      var horiz = Math.abs(B.cx - A.cx) >= Math.abs(B.cy - A.cy);
+      var p0, p3, mid, normal;
+      if (horiz) {
+        var top = Math.max(A.t, B.t), bot = Math.min(A.b, B.b);
+        var yy = bot > top ? (top + bot) / 2 : (A.cy + B.cy) / 2;
+        var dir = B.cx > A.cx ? 1 : -1;
+        p0 = [dir > 0 ? A.r + 3 : A.l - 3, yy];
+        p3 = [dir > 0 ? B.l - 3 : B.r + 3, yy];
+        normal = [0, yy < cy ? -1 : 1];
+      } else {
+        var lf = Math.max(A.l, B.l), rt = Math.min(A.r, B.r);
+        var xx = rt > lf ? (lf + rt) / 2 : (A.cx + B.cx) / 2;
+        var dv = B.cy > A.cy ? 1 : -1;
+        p0 = [xx, dv > 0 ? A.b + 3 : A.t - 3];
+        p3 = [xx, dv > 0 ? B.t - 3 : B.b + 3];
+        normal = [xx < cx ? -1 : 1, 0];
+      }
+      var bow = 14;
+      var c1 = [(p0[0] + p3[0]) / 2 + normal[0] * bow, (p0[1] + p3[1]) / 2 + normal[1] * bow];
+      mid = [(p0[0] + 2 * c1[0] + p3[0]) / 4, (p0[1] + 2 * c1[1] + p3[1]) / 4];
+      var d = "M" + p0[0] + "," + p0[1] + " Q" + c1[0] + "," + c1[1] + " " + p3[0] + "," + p3[1];
+
+      var kind = e.stale ? "stale" : e.inFlight ? "live" : "plain";
+      if (kind === "live") mapSvg.appendChild(svg("path", { d: d, fill: "none", stroke: "rgba(255,255,255,.22)", "stroke-width": 6, filter: "url(#glow)" }));
+      if (kind === "stale") mapSvg.appendChild(svg("path", { d: d, fill: "none", stroke: "rgba(240,180,60,.25)", "stroke-width": 6, filter: "url(#glow)" }));
+      var path = svg("path", {
+        d: d, fill: "none", "stroke-width": 2, "stroke-linecap": "round",
+        stroke: kind === "stale" ? "#f0b43c" : kind === "live" ? "rgba(255,255,255,.7)" : "rgba(255,255,255,.3)",
+        "marker-end": "url(#" + (kind === "stale" ? "arr-stale" : kind === "live" ? "arr-live" : "arr") + ")"
+      });
+      if (kind === "stale") path.setAttribute("stroke-dasharray", "7 6");
+      mapSvg.appendChild(path);
+      if (kind === "live") live = { path: path, len: path.getTotalLength() };
+
+      // label block, set on the inner side of the path (toward the map's centre)
+      var lab = el("div", "edge-label " + kind);
+      var f = el("span", "factpill", e.fact + "@" + e.version);
+      lab.appendChild(f);
+      if (e.stale) {
+        var n = el("div", "note");
+        n.appendChild(icon("warn"));
+        var t = el("span"); t.appendChild(el("b", null, "Stale: ")); t.appendChild(document.createTextNode(e.staleNote));
+        n.appendChild(t); lab.appendChild(n);
+      }
+      if (e.inFlight) {
+        var rc = el("span", "receipts");
+        var names = function (ids) { return ids.map(function (id) { return people[id].name; }).join(" and "); };
+        var readBy = e.readBy || [], notRead = e.notReadBy || [];
+        rc.setAttribute("aria-label", "Read by " + names(readBy) + (notRead.length ? ". " + names(notRead) + " hasn't seen it" : ""));
+        if (readBy.length) {
+          var seen = el("span", "seen");
+          var st = el("span", "stack");
+          readBy.forEach(function (id) { st.appendChild(avatar(id, "xs")); });
+          seen.appendChild(st);
+          seen.appendChild(icon("check"));
+          seen.appendChild(document.createTextNode("seen"));
+          rc.appendChild(seen);
+        }
+        if (notRead.length) {
+          var un = el("span", "unseen");
+          notRead.forEach(function (id) { un.appendChild(avatar(id, "xs")); });
+          un.appendChild(icon("eyeoff"));
+          un.appendChild(document.createTextNode(names(notRead) + (notRead.length > 1 ? " haven't" : " hasn't") + " seen it"));
+          rc.appendChild(un);
+        }
+        lab.appendChild(rc);
+      }
+      if (horiz) {
+        if (normal[1] < 0) { lab.classList.add("h"); lab.style.left = mid[0] + "px"; lab.style.top = (mid[1] + 12) + "px"; }
+        else { lab.classList.add("up"); lab.style.left = mid[0] + "px"; lab.style.top = (mid[1] - 12) + "px"; }
+      } else {
+        // anchor by the edge it hugs, so the label can grow away from the path
+        if (normal[0] > 0) { lab.classList.add("v-r"); lab.style.right = (W - (mid[0] - 16)) + "px"; }
+        else { lab.classList.add("v-l"); lab.style.left = (mid[0] + 16) + "px"; }
+        lab.style.top = mid[1] + "px";
+      }
+      var avail;
+      if (horiz) avail = Math.min(260, Math.abs(p3[0] - p0[0]) - 16);
+      else {
+        // free run beside a vertical path: up to the nearest card on that side within the label's band
+        var limit = normal[0] > 0 ? 8 : W - 8;
+        T.areas.forEach(function (a) {
+          var r = rects[a.id];
+          if (r.b < mid[1] - 26 || r.t > mid[1] + 26) return;
+          if (normal[0] > 0 && r.r < mid[0]) limit = Math.max(limit, r.r + 12);
+          if (normal[0] < 0 && r.l > mid[0]) limit = Math.min(limit, r.l - 12);
+        });
+        avail = normal[0] > 0 ? (mid[0] - 16) - limit : limit - (mid[0] + 16);
+      }
+      lab.style.maxWidth = Math.max(140, avail) + "px";
+      mapHost.appendChild(lab);
+      labelEls.push(lab);
+    });
+
+    // the message in flight: light on its path
+    if (live) {
+      var g = svg("g", {});
+      var halo = svg("circle", { r: 9, fill: "rgba(255,255,255,.35)", filter: "url(#glow)" });
+      var t1 = svg("circle", { r: 2.4, fill: "rgba(255,255,255,.35)" });
+      var t2 = svg("circle", { r: 3, fill: "rgba(255,255,255,.6)" });
+      var core = svg("circle", { r: 4, fill: "#fff" });
+      [halo, t1, t2, core].forEach(function (n) { g.appendChild(n); });
+      mapSvg.appendChild(g);
+      live.parts = [[halo, 0], [t1, 18], [t2, 9], [core, 0]];
+      placeLight(reduceMotion ? 0.62 : lightT);
+    }
+  }
+
+  var lightT = 0;
+  function placeLight(t) {
+    if (!live || !live.parts) return;
+    live.parts.forEach(function (pp) {
+      var at = Math.max(0, t * live.len - pp[1]);
+      var p = live.path.getPointAtLength(at);
+      pp[0].setAttribute("cx", p.x); pp[0].setAttribute("cy", p.y);
+    });
+  }
+  if (!reduceMotion) {
+    var t0 = null, DUR = 2600, PAUSE = 700;
+    var loop = function (ts) {
+      if (t0 === null) t0 = ts;
+      var e = (ts - t0) % (DUR + PAUSE);
+      lightT = Math.min(1, e / DUR);
+      var eased = lightT < 0.5 ? 2 * lightT * lightT : 1 - Math.pow(-2 * lightT + 2, 2) / 2;
+      placeLight(eased);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------- draw, and redraw on resize / font load ---------- */
+  function drawAll() { drawShips(); drawMap(); }
+  var raf = 0;
+  function schedule() { cancelAnimationFrame(raf); raf = requestAnimationFrame(drawAll); }
+  if ("ResizeObserver" in window) {
+    var ro = new ResizeObserver(schedule);
+    ro.observe(chartHost); ro.observe(mapHost);
+  } else {
+    window.addEventListener("resize", schedule);
+  }
+  drawAll();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+})();
+</script>
+</body>
+</html>
