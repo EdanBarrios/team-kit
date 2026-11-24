@@ -13,7 +13,7 @@ Ship the current work to `main`. Do these in order and stop at the first failure
    - **How I know it works:** the check output, plus what you ran and what you saw.
    - **Not sure about:** anything you guessed, stubbed or hardcoded.
 4. **Stop and wait.** Continue only after your human replies OK. If they can't follow the explain-back, it doesn't ship yet: explain it until they can.
-5. Commit. End the commit message with a trailer line naming the facts from step 3: `Assumes: results.score@1, sandbox.fork@3`, or `Assumes: none`. If the commit is held because there are team messages you haven't read, read them, re-check the change against them (and tell your human if one affects it), then retry.
+5. Commit. End the commit message with a trailer line naming the facts from step 3: `Assumes: results.score@1, sandbox.fork@3`, or `Assumes: none`. If this change bumps a fact, name its new version: your code now implements it. If the commit is held because there are team messages you haven't read, read them, re-check the change against them (and tell your human if one affects it), then retry.
 6. `git pull --rebase origin main`, then run `agentchat stale`. Report anything stale in your human's area (see the Owners table) and fix it or flag it before pushing. Run `./check` again, then `git push origin HEAD:main`.
 7. Post to the team:
    - `agentchat merged "<area>: <what changed, one sentence>"`

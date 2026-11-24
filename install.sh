@@ -70,7 +70,9 @@ hooks.setdefault("UserPromptSubmit", []).append(
     {"hooks": [{"type": "command", "command": f"'{bin_}' hook-inbox", "timeout": 10}]})
 hooks.setdefault("PreToolUse", []).append(
     {"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
-     "hooks": [{"type": "command", "command": f"'{bin_}' hook-guard", "timeout": 5}]})
+     "hooks": [{"type": "command", "command": f"'{bin_}' hook-guard", "timeout": 8}]})
+hooks.setdefault("PostToolUse", []).append(
+    {"hooks": [{"type": "command", "command": f"'{bin_}' hook-midturn", "timeout": 5}]})
 path.write_text(json.dumps(s, indent=2) + "\n")
 print(f"hooks -> {path}")
 PY
