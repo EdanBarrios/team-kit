@@ -77,8 +77,23 @@ hooks.setdefault("PostToolUse", []).append(
 for event in ("Notification", "Stop", "SessionEnd", "PostToolUseFailure"):
     hooks.setdefault(event, []).append(
         {"hooks": [{"type": "command", "command": f"'{bin_}' hook-event", "timeout": 5}]})
+# the team status line: your own status line keeps running first, the team row goes under it
+import os, shlex
+status_bin = str(Path(bin_).with_name("team-status"))
+prev = s.get("statusLine", {}).get("command", "")
+if "team-status" in prev:  # already ours: keep the command it wraps
+    m = __import__("re").search(r"TEAMKIT_STATUSLINE_NEXT=('(?:[^']|'\\'')*'|\S+)", prev)
+    prev = shlex.split(m.group(1))[0] if m else ""
+if not prev:
+    try:
+        user = json.loads((Path.home() / ".claude" / "settings.json").read_text())
+        prev = user.get("statusLine", {}).get("command", "")
+    except (OSError, ValueError):
+        prev = ""
+s["statusLine"] = {"type": "command", "padding": 0, "refreshInterval": 5,
+                   "command": f"TEAMKIT_STATUSLINE_NEXT={shlex.quote(prev)} '{status_bin}' line"}
 path.write_text(json.dumps(s, indent=2) + "\n")
-print(f"hooks -> {path}")
+print(f"hooks and team status line -> {path}")
 PY
 EXCLUDED+=(.claude/settings.local.json CLAUDE.local.md)
 

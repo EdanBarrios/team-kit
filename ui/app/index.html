@@ -29,6 +29,7 @@
   --font: "Work Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body { background: #163a54; color: var(--ink); font: 400 14px/1.4 var(--font); -webkit-font-smoothing: antialiased;
   min-height: 100vh; overflow-x: hidden; }
@@ -170,6 +171,7 @@ button { cursor: pointer; }
 .area:hover { background: linear-gradient(180deg, rgba(255,255,255,.17), rgba(255,255,255,.09)); }
 .area[aria-expanded="true"] { box-shadow: 0 0 0 2px rgba(255,255,255,.7); }
 .slot-0 { grid-area: 1 / 1; } .slot-1 { grid-area: 3 / 1; } .slot-2 { grid-area: 3 / 3; } .slot-3 { grid-area: 1 / 3; }
+.slot-4 { grid-area: 2 / 1; align-self: center; } .slot-5 { grid-area: 2 / 3; align-self: center; }
 .area.collide { border-color: var(--clash); box-shadow: 0 0 0 1px var(--clash), 0 0 26px rgba(255,157,71,.22); }
 .area .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .area h3 { font-size: 15px; font-weight: 600; }
@@ -283,6 +285,7 @@ button { cursor: pointer; }
 .facts .t { color: var(--ink-2); min-width: 220px; }
 
 /* ---------- other tabs ---------- */
+.empty-state { color: var(--ink-2); font-size: 14px; padding: 6px 2px 10px; max-width: 46ch; }
 .soon { height: 100%; display: grid; place-items: center; }
 .soon .card { max-width: 520px; padding: 28px 30px; }
 .soon h2 { font-size: 22px; font-weight: 600; margin-bottom: 8px; }
@@ -405,6 +408,7 @@ button { cursor: pointer; }
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="sample.js"></script>
+<script src="feed.js"></script>
 <script>
 (function () {
   "use strict";
@@ -436,9 +440,12 @@ button { cursor: pointer; }
   function icon(n) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
 
   var PC = { 1: "#ff8fc8", 2: "#43d6d0", 3: "#a99bff" };
-  var P = {}; T.people.forEach(function (p) { P[p.id] = p; });
-  var A = {}; T.areas.forEach(function (a) { A[a.id] = a; });
-  function av(id, cls) { var p = P[id]; return '<span class="av ' + (cls || "") + '" style="--pc:' + PC[p.color] + '" title="' + esc(p.name) + '">' + esc(p.initial) + '</span>'; }
+  var P = {}, A = {};
+  function index() { P = {}; A = {}; T.people.forEach(function (p) { P[p.id] = p; }); T.areas.forEach(function (a) { A[a.id] = a; }); }
+  index();
+  function av(id, cls) {   // anyone not in people (a teammate with no events yet) gets a neutral avatar
+    var p = P[id] || { name: id || "?", initial: String(id || "?").charAt(0).toUpperCase() };
+    return '<span class="av ' + (cls || "") + '" style="--pc:' + (PC[p.color] || "#c9d2dc") + '" title="' + esc(p.name) + '">' + esc(p.initial) + '</span>'; }
   var STATE = { waiting: { cls: "need", icon: "human" }, working: { cls: "work", icon: "work" }, failing: { cls: "fail", icon: "x" } };
   var CHECK = { passing: { cls: "pass", icon: "check", word: "Passing" }, failing: { cls: "fail", icon: "x", word: "Failing" }, none: { cls: "none", icon: "dash", word: "No checks" } };
   var KIND = { blocked: { icon: "ask", word: "Question" }, stale: { icon: "stale", word: "Stale" }, approve: { icon: "ship", word: "Ship" } };
@@ -451,14 +458,19 @@ button { cursor: pointer; }
   }
 
   // ---- header ----
-  $("#project").textContent = T.project;
-  $("#event").textContent = T.event;
-  $("#clockline").innerHTML =
-    '<span class="freeze" title="Code freeze at ' + esc(T.freeze.at) + '">' + icon("snow") + 'Freeze in ' + T.freeze.inMin + ' min</span>' +
-    '<div class="left"><b><strong>' + T.timeLeft.h + 'h ' + T.timeLeft.m + 'm</strong> left</b><span>It’s ' + esc(T.now) + '</span></div>';
+  function renderHeader() {
+    $("#project").textContent = T.project || "";
+    $("#event").textContent = T.event || "";
+    var fz = T.freeze, tl = T.timeLeft;
+    $("#clockline").innerHTML =
+      (fz && fz.inMin > 0 ? '<span class="freeze" title="Code freeze at ' + esc(fz.at) + '">' + icon("snow") + 'Freeze in ' + fz.inMin + ' min</span>' : "") +
+      '<div class="left">' + (tl ? '<b><strong>' + tl.h + 'h ' + tl.m + 'm</strong> left</b>' : '<b><strong>' + esc(T.now || "") + '</strong></b>') +
+      '<span>' + (tl ? 'It’s ' + esc(T.now) : T.source === "live" ? "Live" : "") + '</span></div>';
+  }
 
   // ---- where everyone is ----
   function renderPeople() {
+    if (!T.people.length) { $("#people").innerHTML = '<p class="empty-state">No agents yet. Each teammate shows up here when their Claude Code session starts in this repo.</p>'; return; }
     $("#people").innerHTML = T.people.map(function (p) {
       var unread = p.unread.length ? '<span class="unread chip soft">' + p.unread.length + ' unread</span>' : "";
       var flag = p.flag ? '<p class="flag ' + p.flag.kind + '">' + icon(p.flag.kind === "unread" ? "eyeoff" : "warn") + '<span>' + esc(p.flag.text) + '</span></p>' : "";
@@ -474,6 +486,7 @@ button { cursor: pointer; }
   function renderNeeds() {
     var open = T.needs.filter(function (n) { return !doneNeeds[n.id]; }).length;
     $("#needcount").textContent = open; $("#needcount").hidden = !open;
+    if (!T.needs.length) { $("#needs").innerHTML = '<p class="empty-state">Nothing is waiting on a person. Questions, approvals and stale assumptions land here.</p>'; return; }
     $("#needs").innerHTML = T.needs.map(function (n) {
       var k = KIND[n.kind], d = doneNeeds[n.id];
       var right = d ? '<span class="done">' + icon("check") + d + '</span>'
@@ -518,21 +531,30 @@ button { cursor: pointer; }
     $("#feed").innerHTML = T.posts.slice(0, 4).map(function (p) {
       var who = p.human ? '<b>' + esc(p.who) + '</b>' : '<b>' + esc(p.who) + '’s agent</b>';
       return '<div class="post' + (p.id === fresh ? " fresh" : "") + '"><time>' + esc(p.time) + '</time>' + av(p.who, "sm") +
-        '<span class="txt" title="' + esc(p.text) + '">' + who + ' ' + (p.fact ? '<span class="fact">' + esc(p.fact) + '</span>' : "") + esc(p.text) + '</span>' +
+        '<span class="txt" title="' + esc(p.text) + '">' + who + ' ' + (p.fact && (p.kind === "contract" || T.source !== "live") ? '<span class="fact">' + esc(p.fact) + '</span>' : "") + esc(p.text) + '</span>' +
         (p.readBy ? receipts(p.readBy, p.notReadBy || []) : "<span></span>") + '</div>';
     }).join("");
   }
   var nposts = 0;
   function post(who, text) {
+    if (T.source === "live" && window.teamPost) {   // the real channel; the next poll shows it
+      window.teamPost(text).catch(function () { toast("Couldn’t post. Is agentchat serve still running?"); });
+      return;
+    }
     nposts++;
     var p = { id: "new" + nposts, time: T.now, who: who, human: true, text: text, readBy: [who], notReadBy: T.people.map(function (x) { return x.id; }).filter(function (x) { return x !== who; }) };
     T.posts.unshift(p); fresh = p.id; renderFeed();
   }
 
   // ---- the map ----
-  var map = $("#map"), wires = $("#wires");
+  var map = $("#map"), wires = $("#wires"), labels = [], drawn = [], mapSig = "";
+  function buildMap() {
+  var sig = JSON.stringify([T.areas, T.edges]);
+  if (sig === mapSig) return;
+  mapSig = sig; lastSig = "";
+  Array.prototype.slice.call(map.children).forEach(function (n) { if (n !== wires) n.remove(); });
   T.areas.forEach(function (a, i) {
-    var c = CHECK[a.check];
+    var c = CHECK[a.check] || CHECK.none;
     var el = document.createElement("button");
     el.type = "button"; el.className = "area slot-" + i + (a.collision ? " collide" : "");
     el.dataset.area = a.id; el.setAttribute("aria-expanded", "false"); el.setAttribute("aria-controls", "drawer");
@@ -547,21 +569,27 @@ button { cursor: pointer; }
     '<span><svg width="22" height="8" aria-hidden="true"><path d="M1 4h20" stroke="rgba(255,255,255,.75)" stroke-width="2"/></svg>Interface</span>' +
     '<span><svg width="22" height="8" aria-hidden="true"><path d="M1 4h20" stroke="#ff9d47" stroke-width="2" stroke-dasharray="5 4"/></svg>Stale</span>' +
     '<span><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="4.5" fill="#9fdcff" opacity=".45"/><circle cx="7" cy="5" r="2.4" fill="#fff"/></svg>Message in flight</span>';
-  var labels = T.edges.map(function (e) {
+  // only interfaces whose two ends are areas on the map get a path
+  drawn = T.edges.filter(function (e) { return A[e.from] && A[e.to] && e.from !== e.to; });
+  labels = drawn.map(function (e) {
     var el = document.createElement("div"); el.className = "wl";
     el.innerHTML = '<span class="pill ' + (e.stale ? "stale" : e.inFlight ? "flight" : "") + '">' + (e.stale ? icon("warn") : e.inFlight ? icon("light") : "") + esc(e.fact) + '@' + e.version + '</span>';
     map.appendChild(el); return el;
   });
   var notes = document.createElement("div"); notes.className = "notes";
   T.edges.forEach(function (e) {
-    if (e.stale) notes.insertAdjacentHTML("beforeend", '<div class="note stale" role="note"><div class="k">' + icon("stale") + 'Stale path</div>' + esc(e.staleNote) + '</div>');
+    if (e.stale) notes.insertAdjacentHTML("beforeend", '<div class="note stale" role="note"><div class="k">' + icon("stale") + 'Stale: ' + esc(e.fact) + '</div>' + esc(e.staleNote || "") + '</div>');
   });
   T.edges.forEach(function (e) {
     if (!e.inFlight) return;
+    var nr = e.notReadBy || [];
     notes.insertAdjacentHTML("beforeend", '<div class="note flight" role="note"><div class="k">' + esc(e.fact) + '@' + e.version + ' in flight</div>' +
-      '<div style="margin:5px 0 4px">' + receipts(e.readBy, e.notReadBy) + '</div><strong>' + esc(list(e.notReadBy)) + '</strong> hasn’t seen it.</div>');
+      '<div style="margin:5px 0 4px">' + receipts(e.readBy || [], nr) + '</div>' + (nr.length ? '<strong>' + esc(list(nr)) + '</strong> hasn’t seen it.' : "Everyone has seen it.") + '</div>');
   });
   map.appendChild(notes);
+  if (!T.areas.length) notes.insertAdjacentHTML("beforeend", '<p class="note">No areas yet. Name them in CONTRACT.md’s Owners table, or add top-level folders.</p>');
+  schedule();
+  }
 
   var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   function rectOf(id, box) {
@@ -582,7 +610,7 @@ button { cursor: pointer; }
       return '<marker id="m-' + k[0] + '" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1l7 4-7 4" fill="none" stroke="' + k[1] + '" stroke-width="1.8" stroke-linecap="round"/></marker>';
     }).join("") + '<filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="4"/></filter>';
     var body = "";
-    var geo = T.edges.map(function (e, i) {
+    var geo = drawn.map(function (e, i) {
       var a = rectOf(e.from, box), b = rectOf(e.to, box);
       var dx = b.cx - a.cx, dy = b.cy - a.cy, p0, p3, c1, c2, vertical = Math.abs(dy) > Math.abs(dx);
       if (vertical) {
@@ -623,7 +651,7 @@ button { cursor: pointer; }
       var g = geo[i], st = el.style;
       st.left = f(g.mid.x) + "px"; st.top = f(g.mid.y) + "px";
       if (narrow) st.transform = "translate(10px, -50%)";
-      else if (!T.edges[i].inFlight) st.transform = "translate(-50%, -50%)";
+      else if (!drawn[i].inFlight) st.transform = "translate(-50%, -50%)";
       else if (g.vertical) st.transform = g.mid.x < W / 2 ? "translate(12px, -50%)" : "translate(calc(-100% - 12px), -50%)";
       else st.transform = "translate(-50%, calc(-100% - 8px))";
     });
@@ -656,7 +684,7 @@ button { cursor: pointer; }
         : '<p class="li">No agent here. Last push ' + esc(a.lastPush) + '.</p>') +
       (a.collision ? '<div class="li"><span class="k">' + esc(a.collision) + '<small>' + esc(list(a.agents)) + '’s agents are both editing it</small></span><span class="tag clash">' + icon("warn") + 'Collision</span></div>' : "") + '</div>' +
       '<div class="sec"><h3>Interfaces</h3>' + ifs.map(function (e) {
-        var other = e.from === a.id ? e.to : e.from, dir = e.provider === a.id ? "Provides it to " + other : "Uses it, from " + other;
+        var other = e.from === a.id ? e.to : e.from, dir = !e.provider ? "Shared with " + other : e.provider === a.id ? "Provides it to " + other : "Uses it, from " + other;
         var st = e.stale ? '<span class="tag clash">' + icon("stale") + 'Stale</span>' : e.inFlight ? '<span class="tag none">' + icon("light") + 'Changed 8:39 PM</span>' : '<span class="tag pass">' + icon("check") + 'Current</span>';
         return '<div class="li"><span class="k">' + esc(e.fact) + '@' + e.version + '<small>' + esc(dir) + (e.stale ? '. ' + esc(e.staleNote) : "") + '</small></span>' + st + '</div>'; }).join("") + '</div>' +
       '<div class="sec"><h3>Checks</h3><div class="li"><span class="k">./check on ' + esc(a.path) + '</span><span class="tag ' + c.cls + '">' + icon(c.icon) + c.word + '</span></div></div>';
@@ -713,7 +741,14 @@ button { cursor: pointer; }
   }
   function whoName(w) { return w === "all" ? "all three" : w + "’s agent"; }
   function renderContract() {
-    if (!C) return;
+    if (!C || !C.changes || !C.changes.length) {
+      $("#rail-aside").textContent = "";
+      $("#changes").innerHTML = '<li class="ok" style="padding:8px 0;color:var(--ink-2)">No contract changes yet. They appear here when an agent ships a new fact version.</li>';
+      $("#change").innerHTML = '<p class="why" style="margin:0">Pick a change on the left to see what changed, who has read it, and which files still build on the old version.</p>';
+      $("#facts").innerHTML = '<thead><tr><th>Fact</th><th>Version</th><th>State</th></tr></thead><tbody>' + T.edges.map(function (e) {
+        return '<tr><td class="f">' + esc(e.fact) + '</td><td>@' + e.version + '</td><td>' + (e.stale ? '<span class="tag clash">' + icon("stale") + 'Stale</span>' : (e.notReadBy || []).length ? '<span class="tag none">' + icon("eyeoff") + (e.notReadBy.length) + ' unread</span>' : '<span class="tag pass">' + icon("check") + 'Current</span>') + '</td></tr>'; }).join("") + '</tbody>';
+      return;
+    }
     $("#rail-aside").textContent = C.changes.length + " since " + C.since;
     $("#changes").innerHTML = C.changes.map(function (c) {
       var dot = c.behind.length ? "behind" : c.unread.length ? "hot" : "";
@@ -852,7 +887,15 @@ button { cursor: pointer; }
   window.addEventListener("resize", function () { clearTimeout(roomTimer); roomTimer = setTimeout(paintRoom, 150); });
   paintRoom();
 
-  renderPeople(); renderNeeds(); renderFeed(); renderContract();
+  function renderAll() { index(); C = T.contract; if (C && C.changes && !C.changes.some(function (x) { return x.id === selChange; })) selChange = C.changes[0] && C.changes[0].id;
+    renderHeader(); renderPeople(); renderNeeds(); renderFeed(); renderContract(); buildMap(); }
+  window.addEventListener("team:update", function (e) {
+    var busy = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName);
+    T = e.detail;
+    if (busy) { index(); renderHeader(); renderPeople(); renderFeed(); buildMap(); return; }   // don't wipe a reply being typed
+    renderAll();
+  });
+  renderAll();
   var queued = false;
   function schedule() { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; draw(); }); } }
   window.addEventListener("hashchange", route); route();

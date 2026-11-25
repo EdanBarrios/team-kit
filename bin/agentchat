@@ -23,6 +23,7 @@ Hooks (wired in by install.sh, not for direct use):
                           for the Live page (the other hooks log their own events too)
 
 Live page:
+  agentchat snapshot   rebuild the team snapshot (STATE/team.json) from local files, no network
   agentchat serve [--port 8766] [--repo DIR] [--state DIR ...]
                      serve ui/app and /api/state on 127.0.0.1 (the team's state, built from the hook events)
 
@@ -617,12 +618,16 @@ def main(argv):
             cmd_hook_event()
         elif cmd == "stale":
             cmd_stale(rest)
-        elif cmd == "serve":  # kept in its own file so the hooks don't compile it on every call
+        elif cmd in ("serve", "snapshot"):  # kept in its own file so the hooks don't compile it on every call
             import importlib.util
             spec = importlib.util.spec_from_file_location("agentchat_serve", KIT / "bin" / "agentchat_serve.py")
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            mod.run(sys.modules[__name__], rest)
+            if cmd == "serve":
+                mod.run(sys.modules[__name__], rest)
+            else:  # rebuild STATE/team.json from local files (the status line asks for this)
+                mod.AC = sys.modules[__name__]
+                mod.local_team(write=True)
         else:
             raise SystemExit(f"agentchat: bad usage: {' '.join(argv)}\n\n{__doc__.strip()}")
     except (RuntimeError, urllib.error.URLError, TimeoutError) as e:

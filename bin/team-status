@@ -8,7 +8,8 @@
   team-status watch    notify every 5 seconds, until stopped.
 
 Both read the team snapshot (the Live page's TEAM object as JSON). Where it lives:
-  $TEAMKIT_SNAPSHOT, else $AGENTCHAT_STATE/team.json, else ~/.agentchat/team.json
+  $TEAMKIT_SNAPSHOT, else $AGENTCHAT_STATE/team.json, else ~/.cache/agentchat/team.json
+When it is more than 10 seconds old, `line` starts `agentchat snapshot` in the background to refresh it.
 You are $AGENTCHAT_NAME. Your own status line command is $TEAMKIT_STATUSLINE_NEXT, else the
 command saved in $AGENTCHAT_STATE/statusline-next at install time.
 """
@@ -23,7 +24,7 @@ ANSI = re.compile(r"\033\[[0-9;]*m|\033\]8;;[^\033]*\033\\\\")
 
 
 def state_dir():
-    return os.environ.get("AGENTCHAT_STATE") or os.path.expanduser("~/.agentchat")
+    return os.environ.get("AGENTCHAT_STATE") or os.path.expanduser("~/.cache/agentchat")   # agentchat's default
 
 
 def snapshot_path():
@@ -146,8 +147,41 @@ def own_line(stdin_text):
         return ""
 
 
+REFRESH_AFTER = 10
+
+
+def refresh_snapshot(stdin_text):
+    """Rebuild team.json in the background when it is old; never wait for it."""
+    if os.environ.get("TEAMKIT_SNAPSHOT"):
+        return
+    p, lock = snapshot_path(), snapshot_path() + ".refreshing"
+    try:
+        if time.time() - os.path.getmtime(p) < REFRESH_AFTER:
+            return
+    except OSError:
+        pass
+    try:
+        if time.time() - os.path.getmtime(lock) < 30:
+            return
+    except OSError:
+        pass
+    try:
+        cwd = (json.loads(stdin_text or "{}").get("workspace") or {}).get("current_dir") or None
+    except ValueError:
+        cwd = None
+    agentchat = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agentchat")
+    try:
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        open(lock, "w").close()
+        subprocess.Popen(f"'{agentchat}' snapshot; rm -f '{lock}'", shell=True, cwd=cwd, start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
 def cmd_line():
     stdin_text = sys.stdin.read() if not sys.stdin.isatty() else ""
+    refresh_snapshot(stdin_text)
     mine = own_line(stdin_text)
     if mine:
         print(mine)
