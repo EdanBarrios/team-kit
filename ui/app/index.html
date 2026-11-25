@@ -20,8 +20,8 @@
   --fail: #ff8a7f;  --fail-ink: #3b0c08;
   --work: #c9de5c;  --work-ink: #252f07;
   --halo: #9fdcff;
-  --tile: rgba(255,255,255,.055);
-  --tile-2: rgba(255,255,255,.09);
+  --tile: rgba(20,30,44,.28);
+  --tile-2: rgba(255,255,255,.08);
   --tile-3: rgba(255,255,255,.13);
   --line: rgba(255,255,255,.09);
   --r-panel: 26px; --r-card: 18px; --r-tile: 14px;
@@ -39,35 +39,10 @@ button { cursor: pointer; }
      stroke-linecap: round; stroke-linejoin: round; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- the room ---------- */
-.room { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-.room > * { position: absolute; }
-.wall { inset: 0 0 15vh 0;
-  background:
-    radial-gradient(55% 65% at 40% 50%, rgba(52,104,138,.75) 0%, rgba(40,86,118,.45) 40%, transparent 75%),
-    linear-gradient(180deg, #0e2232 0%, #173b56 35%, #1c4664 70%, #193f5a 100%); }
-.window { inset: 0 0 15vh 0;
-  background:
-    linear-gradient(122deg, rgba(4,14,24,.62) 0 24%, rgba(4,14,24,0) 33%),
-    linear-gradient(122deg, transparent 33%, rgba(150,200,230,.10) 41%, transparent 56%); }
-.door { right: 0; top: 9vh; width: 11vw; height: 76vh; background: linear-gradient(90deg, #0c1f2e, #08161f);
-  box-shadow: inset 3px 0 0 rgba(120,160,190,.16), inset 0 3px 0 rgba(120,160,190,.12); }
-.clock { right: 2.5vw; top: 37vh; width: 130px; height: 130px; filter: drop-shadow(0 8px 14px rgba(0,0,0,.4)); }
-.floor { left: 0; right: 0; bottom: 0; height: 15vh;
-  background:
-    repeating-linear-gradient(90deg, transparent 0 10.5vw, rgba(54,30,12,.38) 10.5vw calc(10.5vw + 1px)),
-    linear-gradient(180deg, rgba(0,0,0,.35), transparent 35%),
-    linear-gradient(90deg, #8a6140 0%, #b48759 45%, #a77a4f 75%, #7c5636 100%); }
-.skirting { left: 0; right: 0; bottom: 15vh; height: 1.3vh; background: linear-gradient(#7d888f, #66727a); }
-.sideboard { left: 16vw; width: 62vw; bottom: 7vh; height: 21vh; display: flex; gap: 3px;
-  filter: drop-shadow(0 18px 18px rgba(20,10,0,.45)); }
-.sideboard i { flex: 1; position: relative; border-radius: 3px; background: linear-gradient(180deg, #9da6ab 0%, #8c959a 60%, #7e878c 100%); }
-.sideboard i::after { content: ""; position: absolute; left: 30%; right: 30%; top: 12%; height: 6px; border-radius: 3px; background: #1c2227; }
-.shelf { right: 0; width: 10vw; bottom: 9vh; height: 19vh; border-radius: 3px 0 0 3px; background: linear-gradient(180deg, #949ca1, #7b8489); }
-.shelf::after { content: ""; position: absolute; left: 12%; right: 0; top: 46%; height: 34%; background: #2a3238; }
-.plant-l { left: -1vw; bottom: 4vh; width: 24vw; height: 66vh; }
-.plant-r { right: 1vw; bottom: 27vh; width: 8vw; height: 17vh; }
-.vignette { inset: 0; background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(2,10,16,.55) 100%); }
+/* ---------- the room: a dark bedroom at night, city through the windows, a warm cove light ---------- */
+.room { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #08111d; }
+.room canvas { position: absolute; inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); filter: blur(5px) saturate(120%); }
+.vignette { position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 45%, transparent 50%, rgba(2,8,14,.6) 100%); }
 
 /* ---------- the panel ---------- */
 .stage { position: relative; z-index: 1; min-height: 100vh; display: flex; align-items: center; justify-content: center;
@@ -75,9 +50,9 @@ button { cursor: pointer; }
 .panel { position: relative; width: min(1320px, 100%); height: calc(100vh - 40px); min-height: 760px; max-height: 880px;
   display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 18px; padding: 20px 24px 24px;
   border-radius: var(--r-panel);
-  background: linear-gradient(180deg, rgba(70,82,92,.6) 0%, rgba(62,70,78,.66) 55%, rgba(58,64,70,.72) 100%);
+  background: linear-gradient(180deg, rgba(64,78,92,.46) 0%, rgba(56,66,78,.52) 55%, rgba(50,58,68,.6) 100%);
   border: 1px solid rgba(255,255,255,.15);
-  backdrop-filter: blur(28px) saturate(112%); -webkit-backdrop-filter: blur(28px) saturate(112%);
+  backdrop-filter: blur(14px) saturate(125%); -webkit-backdrop-filter: blur(14px) saturate(125%);
   box-shadow: 0 40px 90px rgba(2,10,18,.5), inset 0 1px 0 rgba(255,255,255,.2); overflow: hidden; }
 .panel::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: radial-gradient(60% 50% at 12% 0%, rgba(255,255,255,.07), transparent 70%); }
@@ -310,15 +285,7 @@ button { cursor: pointer; }
 </head>
 <body>
 
-<div class="room" aria-hidden="true">
-  <div class="wall"></div><div class="window"></div><div class="door"></div>
-  <svg class="clock" viewBox="-65 -65 130 130" id="clock"></svg>
-  <div class="skirting"></div><div class="floor"></div><div class="shelf"></div>
-  <svg class="plant-r" id="plantR" viewBox="0 0 120 160" preserveAspectRatio="xMidYMax meet"></svg>
-  <div class="sideboard"><i></i><i></i><i></i></div>
-  <svg class="plant-l" id="plantL" viewBox="0 0 320 600" preserveAspectRatio="xMinYMax meet"></svg>
-  <div class="vignette"></div>
-</div>
+<div class="room" aria-hidden="true"><canvas id="scene"></canvas><div class="vignette"></div></div>
 
 <div class="stage">
   <main class="panel" id="panel">
@@ -336,21 +303,21 @@ button { cursor: pointer; }
       <div class="live">
         <div class="col l">
           <section class="card" aria-labelledby="people-h">
-            <div class="card-h"><h2 id="people-h">Where everyone is</h2><span class="aside">Click anyone for details</span></div>
+            <div class="card-h"><h2 id="people-h">Team Status</h2><span class="aside">Click anyone for details</span></div>
             <div class="people" id="people"></div>
           </section>
           <section class="card needs" aria-labelledby="needs-h">
-            <div class="card-h"><h2 id="needs-h">Needs a human<span class="count" id="needcount"></span></h2><span class="aside">Oldest first</span></div>
+            <div class="card-h"><h2 id="needs-h">Human Tasks<span class="count" id="needcount"></span></h2><span class="aside">Oldest first</span></div>
             <div class="needlist" id="needs"></div>
           </section>
         </div>
         <div class="col r">
           <section class="card mapcard" aria-labelledby="map-h">
-            <div class="card-h"><h2 id="map-h">Codebase map</h2><div class="legend" id="legend"></div></div>
+            <div class="card-h"><h2 id="map-h">Codebase Map</h2><div class="legend" id="legend"></div></div>
             <div class="map" id="map"><svg class="wires" id="wires" aria-hidden="true"></svg></div>
           </section>
           <section class="card" aria-labelledby="feed-h">
-            <div class="card-h"><h2 id="feed-h">Team channel</h2><span class="aside">What the agents hear</span></div>
+            <div class="card-h"><h2 id="feed-h">Team Channel</h2><span class="aside">What the agents hear</span></div>
             <div class="feed" id="feed"></div>
           </section>
         </div>
@@ -606,20 +573,20 @@ button { cursor: pointer; }
   function personBody(p) {
     var unread = p.unread.map(function (id) { var m = T.posts.filter(function (x) { return x.id === id; })[0];
       return '<div class="msg"><span class="fact">' + esc(m.fact || "") + '</span> ' + esc(m.text) + '<small>From ' + esc(m.who) + '’s agent at ' + esc(m.time) + '</small></div>'; }).join("");
-    return '<div class="sec"><h3>Right now</h3><p class="big">' + esc(p.summary) + '</p></div>' +
-      (unread ? '<div class="sec"><h3>Hasn’t read yet</h3>' + unread + '</div>' : "") +
-      '<div class="sec"><h3>Files it’s touching</h3>' + p.files.map(function (x) {
+    return '<div class="sec"><h3>Now</h3><p class="big">' + esc(p.summary) + '</p></div>' +
+      (unread ? '<div class="sec"><h3>Unread</h3>' + unread + '</div>' : "") +
+      '<div class="sec"><h3>Files</h3>' + p.files.map(function (x) {
         return '<div class="li"><span class="k">' + esc(x.path) + (x.collision ? '<small>' + esc(x.collision) + '’s agent is editing it too</small>' : "") + '</span>' +
           (x.collision ? '<span class="tag need">' + icon("warn") + 'Collision</span>' : "") + '</div>'; }).join("") + '</div>' +
-      '<div class="sec"><h3>Facts it builds on</h3>' + p.assumes.map(function (x) {
+      '<div class="sec"><h3>Assumes</h3>' + p.assumes.map(function (x) {
         return '<div class="li"><span class="k">' + esc(x.fact) + '@' + x.v + '</span>' + fstatus(x) + '</div>'; }).join("") + '</div>' +
       '<div class="sec" id="dsend"><button type="button" class="act" data-msg="' + p.id + '">' + icon("send") + 'Message ' + esc(p.name) + '’s agent</button></div>';
   }
   function areaBody(a) {
     var c = CHECK[a.check];
     var ifs = T.edges.filter(function (e) { return e.from === a.id || e.to === a.id; });
-    return '<div class="sec"><h3>What it is</h3><p class="big">' + esc(a.what) + '</p></div>' +
-      '<div class="sec"><h3>Who’s here</h3>' + (a.agents.length ? a.agents.map(function (id) { var p = P[id];
+    return '<div class="sec"><h3>Purpose</h3><p class="big">' + esc(a.what) + '</p></div>' +
+      '<div class="sec"><h3>Agents</h3>' + (a.agents.length ? a.agents.map(function (id) { var p = P[id];
         return '<div class="li"><span class="k" style="display:flex;gap:10px;align-items:center">' + av(id, "sm") + '<span>' + esc(p.name) + '’s agent<small>' + esc(p.summary) + '</small></span></span></div>'; }).join("")
         : '<p class="li">No agent here. Last push ' + esc(a.lastPush) + '.</p>') +
       (a.collision ? '<div class="li"><span class="k">' + esc(a.collision) + '<small>' + esc(list(a.agents)) + '’s agents are both editing it</small></span><span class="tag need">' + icon("warn") + 'Collision</span></div>' : "") + '</div>' +
@@ -660,7 +627,7 @@ button { cursor: pointer; }
     if (e.target.closest("#dclose")) { closeDrawer(); return; }
     var m = e.target.closest("[data-msg]");
     if (m) { var p = P[m.dataset.msg];
-      $("#dsend").innerHTML = '<h3>Message ' + esc(p.name) + '’s agent</h3>' + composer("d-" + p.id, "", "What should " + p.name + "’s agent know?", "Message");
+      $("#dsend").innerHTML = '<h3>Message</h3>' + composer("d-" + p.id, "", "What should " + p.name + "’s agent know?", "Message");
       $("#c-d-" + p.id).focus(); return; }
     var pb = e.target.closest("[data-post^='d-']");
     if (pb) { var pid = pb.dataset.post.slice(2), t = $("#c-d-" + pid).value.trim(); if (!t) return;
@@ -682,35 +649,87 @@ button { cursor: pointer; }
     closeDrawer(true); schedule();
   }
 
-  // ---- the room's props ----
+  // ---- the room: drawn once per size, seeded so it never changes between loads ----
   function rng(seed) { return function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
-  function cluster(r, bx, by, n, len, spread, width, cols) {
-    var out = "";
-    for (var i = 0; i < n; i++) {
-      var a = (-90 + (r() - 0.5) * spread) * Math.PI / 180, L = len * (0.55 + 0.45 * r());
-      var tx = bx + Math.cos(a) * L, ty = by + Math.sin(a) * L + L * 0.22 * Math.abs(Math.cos(a));
-      var mx = (bx + tx) / 2, my = (by + ty) / 2, w = L * width * (0.7 + 0.6 * r()), nx = -Math.sin(a), ny = Math.cos(a);
-      out += '<path d="M' + f(bx) + ' ' + f(by) + 'Q' + f(mx + nx * w) + ' ' + f(my + ny * w) + ' ' + f(tx) + ' ' + f(ty) + 'Q' + f(mx - nx * w) + ' ' + f(my - ny * w) + ' ' + f(bx) + ' ' + f(by) + 'Z" fill="' + cols[Math.floor(r() * cols.length)] + '"/>';
-    }
-    return out;
+  function paintRoom() {
+    var cv = $("#scene"), dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    var W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var r = rng(11);
+    // the window: floor to ceiling, from the left edge to the curtains
+    var wx0 = W * 0.03, wx1 = W * 0.78, wy0 = H * 0.07, wy1 = H * 0.86, ww = wx1 - wx0, wh = wy1 - wy0;
+    var horizon = wy0 + wh * 0.66;
+    // interior wall
+    g.fillStyle = "#070f1a"; g.fillRect(0, 0, W, H);
+    // sky
+    var sky = g.createLinearGradient(0, wy0, 0, horizon);
+    sky.addColorStop(0, "#071634"); sky.addColorStop(0.55, "#0f3170"); sky.addColorStop(1, "#2a5fae");
+    g.fillStyle = sky; g.fillRect(wx0, wy0, ww, wh);
+    for (var i = 0; i < 90; i++) { g.fillStyle = "rgba(220,235,255," + (0.15 + r() * 0.5) + ")"; g.fillRect(wx0 + r() * ww, wy0 + r() * wh * 0.45, 1.2, 1.2); }
+    // city glow on the horizon
+    var glow = g.createRadialGradient(wx0 + ww * 0.45, horizon + wh * 0.05, 0, wx0 + ww * 0.45, horizon + wh * 0.05, ww * 0.55);
+    glow.addColorStop(0, "rgba(255,170,90,.38)"); glow.addColorStop(0.5, "rgba(255,140,80,.12)"); glow.addColorStop(1, "rgba(255,140,80,0)");
+    g.fillStyle = glow; g.fillRect(wx0, wy0, ww, wh);
+    // three layers of buildings, far to near
+    [[0.04, 0.13, "#1a3a68", 0.5, 7], [0.07, 0.2, "#12294d", 0.6, 11], [0.1, 0.3, "#0b182e", 0.75, 18]].forEach(function (L, li) {
+      var x = wx0 - 10;
+      while (x < wx1) {
+        var bw = L[4] + r() * L[4] * 1.6, bh = wh * (L[0] + r() * (L[1] - L[0])) * (r() < 0.06 ? 2.1 : 1);
+        var top = horizon + wh * (0.03 + li * 0.05) - bh;
+        g.fillStyle = L[2]; g.fillRect(x, top, bw, wy1 - top);
+        if (r() < 0.12) { g.fillRect(x + bw * 0.45, top - bh * 0.18, bw * 0.1, bh * 0.18); }
+        // lit windows
+        var cell = 2.2 + li * 1.1;
+        for (var yy = top + 4; yy < wy1 - 2; yy += cell * 1.7) for (var xx = x + 3; xx < x + bw - 3; xx += cell * 1.5) {
+          if (r() < 0.42 * L[3]) {
+            var warm = r() < 0.7;
+            g.fillStyle = warm ? "rgba(255," + (190 + (r() * 40 | 0)) + ",120," + (0.45 + r() * 0.5) + ")" : "rgba(190,225,255," + (0.4 + r() * 0.5) + ")";
+            g.fillRect(xx, yy, cell * 0.8, cell * 0.9);
+          }
+        }
+        x += bw + 1 + r() * 3;
+      }
+    });
+    // a few bright points: signs and street glow
+    for (var k = 0; k < 70; k++) { var px = wx0 + r() * ww, py = horizon + r() * (wy1 - horizon);
+      var b = g.createRadialGradient(px, py, 0, px, py, 6 + r() * 10); var c = r() < 0.6 ? "255,190,110" : "150,210,255";
+      b.addColorStop(0, "rgba(" + c + ",.9)"); b.addColorStop(1, "rgba(" + c + ",0)"); g.fillStyle = b; g.fillRect(px - 16, py - 16, 32, 32); }
+    // reflection on the glass
+    var refl = g.createLinearGradient(wx0, wy0, wx1, wy1);
+    refl.addColorStop(0, "rgba(255,255,255,.05)"); refl.addColorStop(0.35, "rgba(255,255,255,0)"); refl.addColorStop(0.6, "rgba(255,255,255,.035)"); refl.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = refl; g.fillRect(wx0, wy0, ww, wh);
+    // mullions and frame
+    g.fillStyle = "#050a12";
+    [0, 0.34, 0.67, 1].forEach(function (t) { g.fillRect(wx0 + ww * t - 6, wy0, 12, wh); });
+    g.fillRect(wx0, wy0 - 6, ww, 12); g.fillRect(wx0, wy1 - 4, ww, 10); g.fillRect(wx0, wy0 + wh * 0.72, ww, 7);
+    // curtains on the right, catching the warm light
+    var cx0 = wx1 + 6, cw = W * 0.12;
+    for (var f = 0; f < 14; f++) { var fx = cx0 + (cw / 14) * f;
+      var cg = g.createLinearGradient(fx, 0, fx + cw / 14, 0);
+      cg.addColorStop(0, "#0c1522"); cg.addColorStop(0.5, "#1a2433"); cg.addColorStop(1, "#0b1320");
+      g.fillStyle = cg; g.fillRect(fx, 0, cw / 14 + 1, H); }
+    var cl = g.createLinearGradient(0, 0, 0, H); cl.addColorStop(0, "rgba(255,170,90,.22)"); cl.addColorStop(0.5, "rgba(255,170,90,.04)"); cl.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = cl; g.fillRect(cx0, 0, cw, H);
+    // the wall to the right, with a warm edge light
+    g.fillStyle = "#0a111b"; g.fillRect(cx0 + cw, 0, W - cx0 - cw, H);
+    var edge = g.createLinearGradient(cx0 + cw, 0, cx0 + cw + 160, 0);
+    edge.addColorStop(0, "rgba(255,175,95,.55)"); edge.addColorStop(0.08, "rgba(255,160,80,.25)"); edge.addColorStop(1, "rgba(255,160,80,0)");
+    g.fillStyle = edge; g.fillRect(cx0 + cw, 0, 160, H);
+    // the cove light along the ceiling
+    var cove = g.createLinearGradient(0, 0, 0, H * 0.16);
+    cove.addColorStop(0, "rgba(255,186,110,.95)"); cove.addColorStop(0.06, "rgba(255,170,95,.55)"); cove.addColorStop(0.4, "rgba(255,160,85,.12)"); cove.addColorStop(1, "rgba(255,160,85,0)");
+    g.fillStyle = cove; g.fillRect(0, 0, W, H * 0.16);
+    // floor, with the window's light lying on it
+    var fl = g.createLinearGradient(0, wy1, 0, H); fl.addColorStop(0, "#0d1622"); fl.addColorStop(1, "#05090f");
+    g.fillStyle = fl; g.fillRect(0, wy1 + 6, W, H - wy1);
+    var spill = g.createRadialGradient(wx0 + ww * 0.45, wy1 + 10, 0, wx0 + ww * 0.45, wy1 + 10, ww * 0.6);
+    spill.addColorStop(0, "rgba(80,130,210,.22)"); spill.addColorStop(1, "rgba(80,130,210,0)");
+    g.fillStyle = spill; g.fillRect(0, wy1, W, H - wy1);
   }
-  (function () {
-    var r = rng(7), greens = ["#21452c", "#2c5a37", "#3a7043", "#4b8650", "#5f9a5a", "#78ad66"];
-    var stems = [[150, 150], [190, 70], [110, 260], [215, 220], [70, 360]];
-    var g = '<g stroke="#4a3a2a" stroke-width="5" fill="none" stroke-linecap="round">' + stems.map(function (s) { return '<path d="M160 500 Q' + f((160 + s[0]) / 2 + 10) + ' ' + f((500 + s[1]) / 2) + ' ' + s[0] + ' ' + s[1] + '"/>'; }).join("") + '</g>';
-    stems.forEach(function (s, i) { g += cluster(r, s[0], s[1], 26, 130 - i * 8, 230, 0.07, greens); });
-    g += cluster(r, 160, 495, 18, 120, 200, 0.08, greens);
-    g += '<defs><linearGradient id="pot" x1="0" x2="1"><stop offset="0" stop-color="#d9dcdc"/><stop offset="1" stop-color="#8f979b"/></linearGradient></defs><path d="M78 492h164q-4 92-82 96q-78-4-82-96z" fill="url(#pot)"/><ellipse cx="160" cy="492" rx="82" ry="10" fill="#e6e8e8"/><ellipse cx="160" cy="493" rx="72" ry="6" fill="#2b2218"/>';
-    $("#plantL").innerHTML = g;
-    var r2 = rng(19), g2 = cluster(r2, 60, 92, 60, 52, 340, 0.22, ["#2d5a36", "#3e7445", "#558c4f", "#6fa45e"]);
-    g2 += '<path d="M38 104h44l-5 52H43z" fill="#c9cdcf"/><path d="M60 104h22l-5 52H60z" fill="#9aa2a6"/>';
-    $("#plantR").innerHTML = g2;
-    var ck = '<circle r="58" fill="#cdd2d4" stroke="#1d2328" stroke-width="7"/>';
-    for (var i = 0; i < 12; i++) { var a = i * Math.PI / 6;
-      ck += '<path d="M' + f(Math.sin(a) * 50) + ' ' + f(-Math.cos(a) * 50) + 'L' + f(Math.sin(a) * 42) + ' ' + f(-Math.cos(a) * 42) + '" stroke="#1d2328" stroke-width="' + (i % 3 ? 2 : 4) + '"/>'; }
-    ck += '<path d="M0 0L-7 -24M0 0L28 -32" stroke="#1d2328" stroke-width="3.5" stroke-linecap="round"/><circle r="3" fill="#1d2328"/>';
-    $("#clock").innerHTML = ck;
-  })();
+  var roomTimer;
+  window.addEventListener("resize", function () { clearTimeout(roomTimer); roomTimer = setTimeout(paintRoom, 150); });
+  paintRoom();
 
   renderPeople(); renderNeeds(); renderFeed();
   var queued = false;
