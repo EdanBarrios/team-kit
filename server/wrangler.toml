@@ -1,0 +1,12 @@
+# team-kit's hosted backend. Deploy with ./deploy.sh (after `npx wrangler login`).
+name = "teamkit"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "TEAM"
+class_name = "Team"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Team"]

@@ -1,0 +1,12 @@
+{
+  "name": "teamkit-server",
+  "private": true,
+  "description": "team-kit's hosted backend: the team channel and the shared activity log, on one Cloudflare Durable Object",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

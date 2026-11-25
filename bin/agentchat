@@ -22,6 +22,10 @@ Hooks (wired in by install.sh, not for direct use):
   agentchat hook-event    Notification, Stop, SessionEnd, PostToolUseFailure: log what the agent is doing
                           for the Live page (the other hooks log their own events too)
 
+Hosted team (TEAMKIT_SERVER set, see server/README.md):
+  agentchat sync     push this machine's events and read receipts to the team-kit server, pull everyone
+                     else's into STATE/remote (the status line does this every few seconds)
+
 Live page:
   agentchat snapshot   rebuild the team snapshot (STATE/team.json) from local files, no network
   agentchat serve [--port 8766] [--repo DIR] [--state DIR ...]
@@ -32,6 +36,7 @@ Stdlib only. Config comes from the environment or <kit>/.env.
 import json
 import os
 import re
+import secrets
 import shlex
 import ssl
 import subprocess
@@ -43,7 +48,6 @@ import urllib.request
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent
-API = os.environ.get("AGENTCHAT_API", "https://slack.com/api")
 STATE = Path(os.environ.get("AGENTCHAT_STATE", Path.home() / ".cache" / "agentchat"))
 KINDS = {"merged": "MERGED", "contract": "CONTRACT CHANGE"}
 SKIP_SUBTYPES = {"channel_join", "channel_leave", "channel_purpose", "channel_topic", "channel_name"}
@@ -73,6 +77,32 @@ def me():
     return os.environ.get("AGENTCHAT_NAME", "").strip().lower()
 
 
+# ---------- where the channel lives: Slack, or team-kit's own server ----------
+# With TEAMKIT_SERVER set (the hosted backend in server/), the channel and the team log live there and Slack
+# isn't needed: the server answers the same three Slack methods. Otherwise the channel is a Slack channel.
+
+def server():
+    return os.environ.get("TEAMKIT_SERVER", "").strip().rstrip("/")
+
+
+def api_base():
+    return server() + "/api" if server() else os.environ.get("AGENTCHAT_API", "https://slack.com/api")
+
+
+def token():
+    return cfg("TEAMKIT_TOKEN") if server() else cfg("SLACK_BOT_TOKEN")
+
+
+def channel():
+    return os.environ.get("AGENTCHAT_CHANNEL") or ("team" if server() else cfg("AGENTCHAT_CHANNEL"))
+
+
+def channel_configured():
+    if server():
+        return bool(os.environ.get("TEAMKIT_TOKEN"))
+    return bool(os.environ.get("SLACK_BOT_TOKEN") and os.environ.get("AGENTCHAT_CHANNEL"))
+
+
 # ---------- slack ----------
 
 def ssl_context():
@@ -94,8 +124,8 @@ def ssl_context():
 
 
 def slack(method, params, post=False, timeout=5):
-    url = f"{API}/{method}"
-    headers = {"Authorization": f"Bearer {cfg('SLACK_BOT_TOKEN')}"}
+    url = f"{api_base()}/{method}"
+    headers = {"Authorization": f"Bearer {token()}"}
     if post:
         headers["Content-Type"] = "application/json; charset=utf-8"
         req = urllib.request.Request(url, data=json.dumps(params).encode(), headers=headers)
@@ -135,7 +165,7 @@ def fetch_new(cursor_name, backlog=10, timeout=5):
     """Messages after the cursor, oldest first; moves the cursor. First call returns the last `backlog`."""
     STATE.mkdir(parents=True, exist_ok=True)
     cur = STATE / f"cursor-{safe(cursor_name)}.ts"
-    params = {"channel": cfg("AGENTCHAT_CHANNEL"), "limit": 50}
+    params = {"channel": channel(), "limit": 50}
     if cur.exists():
         params["oldest"] = cur.read_text().strip()
     elif backlog == 0:
@@ -199,6 +229,142 @@ def msg_line(m, timeout=5):
     return f"[{user_name(m.get('user', '?'), min(timeout, 1.0))} (human)] {text}"
 
 
+# ---------- sync: the team log on team-kit's server ----------
+# Hooks write events, read receipts and usage readings to local files only (they never wait on the network).
+# `agentchat sync` pushes this machine's new lines to the server and pulls everyone else's into STATE/remote,
+# which serve and the status line read alongside STATE. The status line runs it every few seconds.
+
+SYNC_LINES = 400   # lines pushed per file per sync
+
+
+def machine_id():
+    f = STATE / "machine.id"
+    try:
+        mid = f.read_text().strip()
+        if mid:
+            return mid
+    except OSError:
+        pass
+    mid = secrets.token_hex(8)
+    STATE.mkdir(parents=True, exist_ok=True)
+    f.write_text(mid)
+    return mid
+
+
+def server_call(path, body=None, params=None, timeout=5):
+    url = server() + path + (f"?{urllib.parse.urlencode(params)}" if params else "")
+    headers = {"Authorization": f"Bearer {token()}"}
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, headers=headers)
+    ctx = ssl_context() if url.startswith("https:") else None
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        out = json.load(r)
+    if not out.get("ok"):
+        raise RuntimeError(f"team-kit server {path}: {out.get('error', 'unknown error')}")
+    return out
+
+
+def new_lines(path, off):
+    """Complete JSON lines after byte `off` (at most SYNC_LINES), and the offset after the last one."""
+    with open(path, "rb") as f:
+        f.seek(off)
+        chunk = f.read()
+    out, pos = [], off
+    for raw in chunk.split(b"\n")[:-1][:SYNC_LINES]:   # the last piece is an unfinished line, or empty
+        pos += len(raw) + 1
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(d, dict):
+            out.append(d)
+    return out, pos
+
+
+def sync(timeout=5):
+    """Push this machine's new lines, pull everyone else's. Raises on network errors (callers decide)."""
+    if not server():
+        return
+    STATE.mkdir(parents=True, exist_ok=True)
+    sf, src = STATE / "sync.json", machine_id()
+    try:
+        st = json.loads(sf.read_text())
+    except (OSError, ValueError):
+        st = {}
+    offs = st.setdefault("offsets", {})
+
+    def save():
+        tmp = STATE / f".sync.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(st))
+        os.replace(tmp, sf)
+
+    sources = [(f, "event") for f in sorted((STATE / "events").glob("*.jsonl"))] + [(STATE / "deliveries.jsonl", "delivery")]
+    for f, kind in sources:
+        key = str(f.relative_to(STATE))
+        try:
+            size = f.stat().st_size
+        except OSError:
+            continue
+        off = offs.get(key, 0) if offs.get(key, 0) <= size else 0   # a file that shrank was replaced
+        if size == off:
+            continue
+        items, pos = new_lines(f, off)
+        if items:
+            server_call("/v1/log", {"src": src, "items": [{"kind": kind, "data": d} for d in items]}, timeout=timeout)
+        offs[key] = pos
+        save()
+    for f in sorted((STATE / "usage").glob("*.json")):
+        key = str(f.relative_to(STATE))
+        try:
+            mt, d = f.stat().st_mtime, json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if offs.get(key) != mt and isinstance(d, dict):
+            server_call("/v1/log", {"src": src, "items": [{"kind": "usage", "data": {**d, "who": f.stem}}]}, timeout=timeout)
+            offs[key] = mt
+            save()
+
+    remote = STATE / "remote"
+    for _ in range(50):
+        out = server_call("/v1/log", params={"after": st.get("cursor", 0), "except": src, "limit": 2000}, timeout=timeout)
+        appends = {}
+        for it in out.get("items", []):
+            d, kind = it.get("data") or {}, it.get("kind")
+            who = safe(str(d.get("who") or "unknown").lower())
+            if kind == "event":
+                appends.setdefault(remote / "events" / f"{who}.jsonl", []).append(d)
+            elif kind == "delivery":
+                appends.setdefault(remote / "deliveries.jsonl", []).append(d)
+            elif kind == "usage":
+                (remote / "usage").mkdir(parents=True, exist_ok=True)
+                (remote / "usage" / f"{who}.json").write_text(json.dumps({k: v for k, v in d.items() if k != "who"}))
+        for f, rows in appends.items():
+            f.parent.mkdir(parents=True, exist_ok=True)
+            with open(f, "a") as fh:
+                fh.write("".join(json.dumps(r) + "\n" for r in rows))
+        st["cursor"] = out.get("next", st.get("cursor", 0))
+        save()
+        if len(out.get("items", [])) < 2000:
+            break
+
+
+def cmd_sync():
+    if not server():
+        print("agentchat sync: TEAMKIT_SERVER isn't set, so there is nothing to sync (Slack mode).")
+        return
+    sync()
+    print(f"agentchat sync: up to date with {server()}")
+
+
+def states():
+    """The state dirs the page is built from: this machine's, plus teammates' pulled from the server."""
+    remote = STATE / "remote"
+    return [STATE, remote] if remote.is_dir() else [STATE]
+
+
 # ---------- commands ----------
 
 def post(text, human=False):
@@ -206,7 +372,7 @@ def post(text, human=False):
     agents already see humans' own Slack messages, so alice's agent doesn't skip it as its own post."""
     who = cfg("AGENTCHAT_NAME")
     msg = f"[{who}{' (human)' if human else ''}] {text}"
-    slack("chat.postMessage", {"channel": cfg("AGENTCHAT_CHANNEL"), "text": msg}, post=True)
+    slack("chat.postMessage", {"channel": channel(), "text": msg}, post=True)
     print(f"posted: {msg}")
     return msg
 
@@ -271,7 +437,7 @@ def cmd_hook_inbox():
         lines = fetch_new(f"session-{session}")
     except Exception as e:
         try:
-            if os.environ.get("SLACK_BOT_TOKEN") and every(f"fail-{session}", FAIL_NOTE_EVERY):
+            if channel_configured() and every(f"fail-{session}", FAIL_NOTE_EVERY):
                 print(f"[agentchat] Couldn't read the team channel ({str(e)[:80]}). Teammates' messages may be "
                       "missing, and the commit gate can't check them until it's back. Mention this to your human.")
         except Exception:
@@ -291,7 +457,7 @@ def cmd_hook_midturn():
         data = json.load(sys.stdin)
         log_tool(data)
         session = data.get("session_id")
-        if not session or not (os.environ.get("SLACK_BOT_TOKEN") and os.environ.get("AGENTCHAT_CHANNEL")):
+        if not session or not channel_configured():
             return
         if not every(f"midturn-{session}", MIDTURN_EVERY):
             return
@@ -464,7 +630,7 @@ def git_subcommands(command):
 def unread_for_gate(session):
     """Messages this session hasn't seen, via the inbox's own cursor. Fails open: any error means none.
     The cursor moves, so a denied commit passes on retry once the agent has seen what it was shown."""
-    if not (os.environ.get("SLACK_BOT_TOKEN") and os.environ.get("AGENTCHAT_CHANNEL")):
+    if not channel_configured():
         return []
     try:
         return fetch_new(f"session-{session}", timeout=2.5)  # history (Slack ~0.4s) + a 1s name lookup < 5s hook
@@ -619,6 +785,8 @@ def main(argv):
             cmd_hook_midturn()
         elif cmd == "hook-event":
             cmd_hook_event()
+        elif cmd == "sync":
+            cmd_sync()
         elif cmd == "stale":
             cmd_stale(rest)
         elif cmd in ("serve", "snapshot"):  # kept in its own file so the hooks don't compile it on every call

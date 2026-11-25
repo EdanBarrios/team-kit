@@ -26,6 +26,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 POSTS_EVERY = 10          # seconds between channel reads
+SYNC_EVERY = 5            # seconds between trades with the team log (TEAMKIT_SERVER)
 POSTS_LIMIT = 20          # newest channel messages shown
 CHANGES_LIMIT = 12        # newest Recent Changes rows
 FRESH = 10 * 60           # an area merged into this recently lights up on the map
@@ -753,7 +754,7 @@ def local_team(repo=None, states=None, now=None, write=False):
     read (channel.json), CONTRACT.md and git log in `repo` (default: the git repo around the cwd, if any).
     states: state dirs to merge (default AGENTCHAT_STATE). write=True also saves it as team.json."""
     ac = agentchat()
-    states = [Path(s) for s in states] if states else [ac.STATE]
+    states = [Path(s) for s in states] if states else ac.states()
     if repo is None:
         try:
             repo = Path(ac.git("rev-parse", "--show-toplevel").strip())
@@ -768,20 +769,35 @@ def local_team(repo=None, states=None, now=None, write=False):
 
 
 class Live:
-    def __init__(self, repo, states):
-        self.repo, self.states, self.spool = repo, states, Spool()
+    def __init__(self, repo, states=None):
+        self.repo, self.fixed, self.spool = repo, bool(states), Spool()
+        self.states = states or AC.states()
         self.lock = threading.Lock()
         self.read_at, self.slack_error = 0.0, None
+        self.sync_at, self.sync_error = 0.0, None
+
+    def sync(self):
+        """With TEAMKIT_SERVER: trade events with the team log at most every SYNC_EVERY seconds."""
+        if not AC.server() or time.time() - self.sync_at < SYNC_EVERY:
+            return
+        self.sync_at = time.time()
+        try:
+            AC.sync(timeout=3)
+            self.sync_error = None
+        except Exception as e:
+            self.sync_error = str(e)[:120]
+        if not self.fixed:
+            self.states = AC.states()   # STATE/remote appears after the first pull
 
     def refresh_channel(self):
         """Read the channel from Slack at most every POSTS_EVERY seconds, into channel.json."""
-        if not (os.environ.get("SLACK_BOT_TOKEN") and os.environ.get("AGENTCHAT_CHANNEL")):
+        if not AC.channel_configured():
             return
         if time.time() - self.read_at < POSTS_EVERY:
             return
         self.read_at = time.time()
         try:
-            ms = AC.slack("conversations.history", {"channel": os.environ["AGENTCHAT_CHANNEL"],
+            ms = AC.slack("conversations.history", {"channel": AC.channel(),
                                                     "limit": POSTS_LIMIT + 10}, timeout=3).get("messages", [])
             self.states[0].mkdir(parents=True, exist_ok=True)
             AC.remember_channel([(m, line) for m in ms for line in [AC.msg_line(m, 1.0)] if line], self.states[0])
@@ -792,6 +808,7 @@ class Live:
     def state(self):
         with self.lock:
             self.refresh_channel()
+            self.sync()
             events, deliveries = gather(self.states, self.spool)
             now = time.time()
             team = build_state(events, deliveries, self.repo, cached_channel(self.states),
@@ -799,6 +816,8 @@ class Live:
             team["builtAt"] = round(now, 3)
             if self.slack_error:
                 team.setdefault("warnings", []).append(f"channel: {self.slack_error}")
+            if self.sync_error:
+                team.setdefault("warnings", []).append(f"sync: {self.sync_error}")
             write_snapshot(team, self.states[0])
             return team
 
@@ -895,7 +914,7 @@ def run(ac, argv):
             repo = Path(AC.git("rev-parse", "--show-toplevel").strip())
         except (subprocess.CalledProcessError, FileNotFoundError):
             print("agentchat serve: not in a git repo, so no contract or git history (use --repo)", file=sys.stderr)
-    live = Live(repo, states or [AC.STATE])
+    live = Live(repo, states)
     srv = ThreadingHTTPServer(("127.0.0.1", port), handler(live, port))
     print(f"agentchat serve: http://127.0.0.1:{port}/  (repo {repo or '-'}, state "
           f"{', '.join(map(str, live.states))})", flush=True)

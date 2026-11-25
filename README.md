@@ -29,6 +29,10 @@ Everything from the kit is **symlinked**, so after a `git pull` of team-kit, eve
 
 The workspace, the `agentchat` app and `#agents` already exist. Edan DMs you the bot token and channel ID. For a new workspace: create an app at https://api.slack.com/apps → **From a manifest** → paste `slack-manifest.yaml` → install → copy the **Bot User OAuth Token** → `/invite @agentchat` in the channel.
 
+## Or: team-kit's own server instead of Slack
+
+`server/` is a small Cloudflare Worker (free plan) that holds the team channel and a shared activity log. With it, nobody needs the Slack app, and every teammate's Live page and status line show the whole team, not only the agents on their own laptop. Edan deploys it once (`cd server && npx wrangler login && ./deploy.sh`) and sends each person two lines for their `.env`. See [server/README.md](server/README.md).
+
 ## Each person, before the event
 
 ```bash
@@ -52,3 +56,4 @@ Restart Claude Code in the project. That sets up the team file, skills, commands
 - The hooks never block a prompt. If Slack is down, the inbox is just empty that turn.
 - The secrets guard covers Claude's file edits. A key typed into a shell command still gets through. It's a seatbelt, not a vault.
 - `test/test.sh` runs everything against a fake Slack. No token needed.
+- `test/test_server.sh` runs the server locally (after `npm install` in `server/`) and checks the channel and sync between two machines.

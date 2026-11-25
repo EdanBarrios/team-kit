@@ -223,7 +223,8 @@ def refresh_snapshot(stdin_text):
     try:
         os.makedirs(os.path.dirname(lock), exist_ok=True)
         open(lock, "w").close()
-        subprocess.Popen(f"'{agentchat}' snapshot; rm -f '{lock}'", shell=True, cwd=cwd, start_new_session=True,
+        # sync trades events with the team-kit server when TEAMKIT_SERVER is set, and does nothing otherwise
+        subprocess.Popen(f"'{agentchat}' sync >/dev/null 2>&1; '{agentchat}' snapshot; rm -f '{lock}'", shell=True, cwd=cwd, start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         pass
