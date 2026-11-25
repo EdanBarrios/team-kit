@@ -15,7 +15,8 @@
   --ink: #ffffff;
   --ink-2: #e2e8ec;
   --ink-3: #bcc7cf;
-  --need: #f5c542;  --need-ink: #2b2205;
+  --need: #f5c542;  --need-ink: #2b2205;      /* waiting on a person, and nothing else */
+  --clash: #ff9d47; --clash-ink: #2e1500;     /* stale assumption or two agents in one file */
   --pass: #6fd08c;  --pass-ink: #0b2a15;
   --fail: #ff8a7f;  --fail-ink: #3b0c08;
   --work: #c9de5c;  --work-ink: #252f07;
@@ -73,8 +74,8 @@ button { cursor: pointer; }
 .left b strong { font-weight: 600; }
 .left span { font-size: 12.5px; color: var(--ink-3); }
 .freeze { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 9px; border-radius: 999px;
-  background: rgba(245,197,66,.16); color: #fbe6a6; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.freeze .i { width: 15px; height: 15px; color: var(--need); }
+  background: rgba(255,255,255,.1); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.freeze .i { width: 15px; height: 15px; color: var(--halo); }
 
 /* body */
 .view { min-height: 0; }
@@ -109,6 +110,7 @@ button { cursor: pointer; }
 .tag.fail { background: rgba(255,138,127,.2); color: #ffd6d1; } .tag.fail .i { color: var(--fail); }
 .tag.none { background: rgba(16,24,30,.6); color: #fff; }
 .tag.need { background: var(--need); color: var(--need-ink); font-weight: 600; }
+.tag.clash { background: var(--clash); color: var(--clash-ink); font-weight: 600; }
 
 /* ---------- hero: where everyone is ---------- */
 .people { display: grid; gap: 4px; }
@@ -121,7 +123,7 @@ button { cursor: pointer; }
 .person .sum { font-size: 17px; font-weight: 500; line-height: 1.35; margin-top: 6px; text-wrap: pretty; }
 .person .flag { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
 .person .flag .i { width: 15px; height: 15px; margin-top: 1px; }
-.person .flag.collision .i { color: var(--need); }
+.person .flag.collision .i { color: var(--clash); }
 .person .flag.unread .i { color: var(--halo); }
 .person .meta { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; text-align: right; padding-top: 3px; font-variant-numeric: tabular-nums; }
 .person .meta .unread { display: inline-flex; margin-top: 6px; }
@@ -133,6 +135,7 @@ button { cursor: pointer; }
 .ask:first-child { border-top: 0; padding-top: 4px; }
 .ask-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .kind { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(245,197,66,.18); color: var(--need); }
+.kind.stale { background: rgba(255,157,71,.18); color: var(--clash); }
 .kind .i { width: 17px; height: 17px; stroke-width: 2; }
 .ask h3 { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
 .ask p { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
@@ -167,7 +170,7 @@ button { cursor: pointer; }
 .area:hover { background: linear-gradient(180deg, rgba(255,255,255,.17), rgba(255,255,255,.09)); }
 .area[aria-expanded="true"] { box-shadow: 0 0 0 2px rgba(255,255,255,.7); }
 .slot-0 { grid-area: 1 / 1; } .slot-1 { grid-area: 3 / 1; } .slot-2 { grid-area: 3 / 3; } .slot-3 { grid-area: 1 / 3; }
-.area.collide { border-color: var(--need); box-shadow: 0 0 0 1px var(--need), 0 0 26px rgba(245,197,66,.2); }
+.area.collide { border-color: var(--clash); box-shadow: 0 0 0 1px var(--clash), 0 0 26px rgba(255,157,71,.22); }
 .area .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .area h3 { font-size: 15px; font-weight: 600; }
 .area .path { font-size: 12px; color: var(--ink-3); }
@@ -181,15 +184,15 @@ button { cursor: pointer; }
   white-space: nowrap; background: rgba(46,58,68,.85); color: #fff; border: 1px solid rgba(255,255,255,.22);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .pill .i { width: 14px; height: 14px; }
-.pill.stale { border: 1.5px dashed var(--need); } .pill.stale .i { color: var(--need); }
+.pill.stale { border: 1.5px dashed var(--clash); } .pill.stale .i { color: var(--clash); }
 .pill.flight { border-color: rgba(159,220,255,.7); box-shadow: 0 0 14px rgba(159,220,255,.35); }
 .note { overflow-wrap: anywhere; font-size: 12px; line-height: 1.35; padding: 7px 10px; border-radius: 10px; background: rgba(40,50,58,.86);
   border: 1px solid rgba(255,255,255,.1); color: var(--ink-2); }
 .note strong { color: #fff; font-weight: 600; }
-.note.stale { border-left: 3px solid var(--need); }
+.note.stale { border-left: 3px solid var(--clash); }
 .note.flight { border-left: 3px solid var(--halo); }
 .note .k { display: flex; align-items: center; gap: 5px; font-weight: 600; color: #fff; margin-bottom: 2px; }
-.note.stale .k .i { color: var(--need); width: 14px; height: 14px; }
+.note.stale .k .i { color: var(--clash); width: 14px; height: 14px; }
 .receipts { display: inline-flex; align-items: center; gap: 6px; }
 .receipt { position: relative; }
 .receipt .mk { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%;
@@ -414,7 +417,7 @@ button { cursor: pointer; }
       var right = d ? '<span class="done">' + icon("check") + d + '</span>'
         : '<button type="button" class="act" data-act="' + n.id + '" aria-expanded="false">' + icon(ACT[n.action]) + esc(n.action) + '</button>';
       return '<div class="ask' + (d ? " is-done" : "") + '" id="need-' + n.id + '"><div class="ask-row">' +
-        '<span class="kind" title="' + k.word + '">' + icon(d ? "check" : k.icon) + '</span>' +
+        '<span class="kind ' + (d ? "" : n.kind) + '" title="' + k.word + '">' + icon(d ? "check" : k.icon) + '</span>' +
         '<div><h3>' + esc(n.title) + '</h3>' + (n.detail ? '<p>' + esc(n.detail) + '</p>' : "") +
         '<div class="age">' + av(n.for, "sm") + 'For ' + esc(n.for) + ', ' + esc(n.age) + '</div></div>' + right + '</div></div>';
     }).join("");
@@ -472,7 +475,7 @@ button { cursor: pointer; }
     el.type = "button"; el.className = "area slot-" + i + (a.collision ? " collide" : "");
     el.dataset.area = a.id; el.setAttribute("aria-expanded", "false"); el.setAttribute("aria-controls", "drawer");
     var foot = a.agents.length ? '<span class="who">' + a.agents.map(function (id) { return av(id, "sm"); }).join("") + '</span>' : '<span class="empty">No agent here</span>';
-    if (a.collision) foot += '<span class="tag need">' + icon("warn") + 'Collision</span>';
+    if (a.collision) foot += '<span class="tag clash">' + icon("warn") + 'Collision</span>';
     el.innerHTML = '<span class="row"><h3>' + esc(a.id) + '</h3><span class="tag ' + c.cls + '">' + icon(c.icon) + c.word + '</span></span>' +
       '<span class="row"><span class="path">' + esc(a.path) + '</span><span class="path">' + esc(a.lastPush) + '</span></span>' +
       '<span class="row foot">' + foot + '</span>';
@@ -480,7 +483,7 @@ button { cursor: pointer; }
   });
   $("#legend").innerHTML =
     '<span><svg width="22" height="8" aria-hidden="true"><path d="M1 4h20" stroke="rgba(255,255,255,.75)" stroke-width="2"/></svg>Interface</span>' +
-    '<span><svg width="22" height="8" aria-hidden="true"><path d="M1 4h20" stroke="#f5c542" stroke-width="2" stroke-dasharray="5 4"/></svg>Stale</span>' +
+    '<span><svg width="22" height="8" aria-hidden="true"><path d="M1 4h20" stroke="#ff9d47" stroke-width="2" stroke-dasharray="5 4"/></svg>Stale</span>' +
     '<span><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="4.5" fill="#9fdcff" opacity=".45"/><circle cx="7" cy="5" r="2.4" fill="#fff"/></svg>Message in flight</span>';
   var labels = T.edges.map(function (e) {
     var el = document.createElement("div"); el.className = "wl";
@@ -512,7 +515,7 @@ button { cursor: pointer; }
     if (sig === lastSig) return;
     lastSig = sig;
     wires.setAttribute("viewBox", "0 0 " + f(W) + " " + f(H));
-    var defs = '<defs>' + ["base:rgba(255,255,255,.7)", "stale:#f5c542", "flight:#dff3ff"].map(function (m) {
+    var defs = '<defs>' + ["base:rgba(255,255,255,.7)", "stale:#ff9d47", "flight:#dff3ff"].map(function (m) {
       var k = m.split(":");
       return '<marker id="m-' + k[0] + '" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1l7 4-7 4" fill="none" stroke="' + k[1] + '" stroke-width="1.8" stroke-linecap="round"/></marker>';
     }).join("") + '<filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="4"/></filter>';
@@ -531,8 +534,8 @@ button { cursor: pointer; }
       var d = "M" + f(p0.x) + " " + f(p0.y) + " C" + f(c1.x) + " " + f(c1.y) + " " + f(c2.x) + " " + f(c2.y) + " " + f(p3.x) + " " + f(p3.y);
       var id = "edge-" + i;
       if (e.stale) {
-        body += '<path d="' + d + '" fill="none" stroke="rgba(245,197,66,.25)" stroke-width="7" stroke-linecap="round"/>' +
-          '<path id="' + id + '" d="' + d + '" fill="none" stroke="#f5c542" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#m-stale)"/>';
+        body += '<path d="' + d + '" fill="none" stroke="rgba(255,157,71,.25)" stroke-width="7" stroke-linecap="round"/>' +
+          '<path id="' + id + '" d="' + d + '" fill="none" stroke="#ff9d47" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#m-stale)"/>';
       } else if (e.inFlight) {
         defs += '<linearGradient id="g-' + i + '" gradientUnits="userSpaceOnUse" x1="' + f(p0.x) + '" y1="' + f(p0.y) + '" x2="' + f(p3.x) + '" y2="' + f(p3.y) + '"><stop offset="0" stop-color="#9fdcff" stop-opacity=".35"/><stop offset="1" stop-color="#e6f6ff" stop-opacity=".95"/></linearGradient>';
         body += '<path d="' + d + '" fill="none" stroke="rgba(159,220,255,.18)" stroke-width="8" stroke-linecap="round"/>' +
@@ -545,7 +548,7 @@ button { cursor: pointer; }
       } else {
         body += '<path id="' + id + '" d="' + d + '" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="2" marker-end="url(#m-base)"/>';
       }
-      body += '<circle cx="' + f(p0.x) + '" cy="' + f(p0.y) + '" r="3" fill="' + (e.stale ? "#f5c542" : "rgba(255,255,255,.8)") + '"/>';
+      body += '<circle cx="' + f(p0.x) + '" cy="' + f(p0.y) + '" r="3" fill="' + (e.stale ? "#ff9d47" : "rgba(255,255,255,.8)") + '"/>';
       return { vertical: vertical, mid: mid };
     });
     wires.innerHTML = defs + '</defs>' + body;
@@ -567,7 +570,7 @@ button { cursor: pointer; }
   // ---- detail drawer ----
   var drawer = $("#drawer"), opener = null;
   var FSTATUS = { current: '<span class="tag pass">' + icon("check") + 'Current</span>',
-                  stale: function (x) { return '<span class="tag need">' + icon("stale") + 'Stale, contract is on @' + x.current + '</span>'; },
+                  stale: function (x) { return '<span class="tag clash">' + icon("stale") + 'Stale, contract is on @' + x.current + '</span>'; },
                   unread: function (x) { return '<span class="tag fail">' + icon("eyeoff") + 'Hasn’t read @' + x.current + '</span>'; } };
   function fstatus(x) { var s = FSTATUS[x.status]; return typeof s === "function" ? s(x) : s; }
   function personBody(p) {
@@ -577,7 +580,7 @@ button { cursor: pointer; }
       (unread ? '<div class="sec"><h3>Unread</h3>' + unread + '</div>' : "") +
       '<div class="sec"><h3>Files</h3>' + p.files.map(function (x) {
         return '<div class="li"><span class="k">' + esc(x.path) + (x.collision ? '<small>' + esc(x.collision) + '’s agent is editing it too</small>' : "") + '</span>' +
-          (x.collision ? '<span class="tag need">' + icon("warn") + 'Collision</span>' : "") + '</div>'; }).join("") + '</div>' +
+          (x.collision ? '<span class="tag clash">' + icon("warn") + 'Collision</span>' : "") + '</div>'; }).join("") + '</div>' +
       '<div class="sec"><h3>Assumes</h3>' + p.assumes.map(function (x) {
         return '<div class="li"><span class="k">' + esc(x.fact) + '@' + x.v + '</span>' + fstatus(x) + '</div>'; }).join("") + '</div>' +
       '<div class="sec" id="dsend"><button type="button" class="act" data-msg="' + p.id + '">' + icon("send") + 'Message ' + esc(p.name) + '’s agent</button></div>';
@@ -589,10 +592,10 @@ button { cursor: pointer; }
       '<div class="sec"><h3>Agents</h3>' + (a.agents.length ? a.agents.map(function (id) { var p = P[id];
         return '<div class="li"><span class="k" style="display:flex;gap:10px;align-items:center">' + av(id, "sm") + '<span>' + esc(p.name) + '’s agent<small>' + esc(p.summary) + '</small></span></span></div>'; }).join("")
         : '<p class="li">No agent here. Last push ' + esc(a.lastPush) + '.</p>') +
-      (a.collision ? '<div class="li"><span class="k">' + esc(a.collision) + '<small>' + esc(list(a.agents)) + '’s agents are both editing it</small></span><span class="tag need">' + icon("warn") + 'Collision</span></div>' : "") + '</div>' +
+      (a.collision ? '<div class="li"><span class="k">' + esc(a.collision) + '<small>' + esc(list(a.agents)) + '’s agents are both editing it</small></span><span class="tag clash">' + icon("warn") + 'Collision</span></div>' : "") + '</div>' +
       '<div class="sec"><h3>Interfaces</h3>' + ifs.map(function (e) {
         var other = e.from === a.id ? e.to : e.from, dir = e.provider === a.id ? "Provides it to " + other : "Uses it, from " + other;
-        var st = e.stale ? '<span class="tag need">' + icon("stale") + 'Stale</span>' : e.inFlight ? '<span class="tag none">' + icon("light") + 'Changed 8:39 PM</span>' : '<span class="tag pass">' + icon("check") + 'Current</span>';
+        var st = e.stale ? '<span class="tag clash">' + icon("stale") + 'Stale</span>' : e.inFlight ? '<span class="tag none">' + icon("light") + 'Changed 8:39 PM</span>' : '<span class="tag pass">' + icon("check") + 'Current</span>';
         return '<div class="li"><span class="k">' + esc(e.fact) + '@' + e.version + '<small>' + esc(dir) + (e.stale ? '. ' + esc(e.staleNote) : "") + '</small></span>' + st + '</div>'; }).join("") + '</div>' +
       '<div class="sec"><h3>Checks</h3><div class="li"><span class="k">./check on ' + esc(a.path) + '</span><span class="tag ' + c.cls + '">' + icon(c.icon) + c.word + '</span></div></div>';
   }
