@@ -47,4 +47,12 @@ python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt
 [[ -z $(notify edan) ]] || fail "an hour-old snapshot doesn't alert"; pass
 [[ $(line edan) == *"as of 60 min ago"* ]] || fail "an old snapshot says how old it is"; pass
 
+# usage: your status line saves your reading for the team; a teammate near the limit shows in yours
+echo '{"rate_limits":{"five_hour":{"used_percentage":91.4,"resets_at":1790000000},"seven_day":{"used_percentage":40}}}' |
+  AGENTCHAT_STATE=$T AGENTCHAT_NAME=keon TEAMKIT_STATUSLINE_NEXT= python3 bin/team-status line >/dev/null
+python3 -c "import json; u=json.load(open('$T/usage/keon.json')); assert u['fiveHour']==91 and u['sevenDay']==40, u" || fail "keon's usage saved"; pass
+python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt']=time.time(); [x.update(usage={'fiveHour':91}) for x in t['people'] if x['id']=='keon']; t['needs']=[]; json.dump(t,open(p,'w'))"
+[[ $(line edan) == *"keon at 91% usage"* ]] || fail "edan sees keon near the limit: $(line edan)"; pass
+[[ $(line keon) != *"keon at 91%"* ]] || fail "keon isn't told about himself (his own line shows it)"; pass
+
 echo "team-status: $n checks passed"

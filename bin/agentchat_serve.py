@@ -252,7 +252,7 @@ def contract_text_facts(text, ac):
     return sum(facts_from_text(text or "", ac).values())
 
 
-def build_state(events, deliveries, repo, messages, now=None, name="", env=None):
+def build_state(events, deliveries, repo, messages, now=None, name="", env=None, usage=None):
     """The TEAM object. events/deliveries: lists of dicts from the spool. repo: project root or None.
     messages: [(slack message, line as agents saw it)], newest first."""
     now = now or time.time()
@@ -362,6 +362,9 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None)
                   "since": span(now - since), "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
                   "summary": summary, "files": flist, "assumes": assumes, "unread": unread,
                   "lastSeen": ago(evs[-1]["ts"], now)}
+        u = (usage or {}).get(n)
+        if u and now - u.get("at", 0) < 900:   # only a recent reading: windows reset and sessions end
+            person["usage"] = {k: u[k] for k in ("fiveHour", "resetsAt", "sevenDay") if u.get(k) is not None}
         coll = next((x for x in flist if x.get("collision")), None)
         unread_fact = next((a for a in assumes if a["status"] == "unread"), None)
         if coll:
@@ -370,6 +373,10 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None)
         elif unread_fact:
             person["flag"] = {"kind": "unread",
                               "text": f"Hasn't read {unread_fact['fact']}@{unread_fact['current']}"}
+        elif person.get("usage", {}).get("fiveHour", 0) >= 85:
+            u = person["usage"]
+            reset = f", resets {clock(u['resetsAt'])}" if u.get("resetsAt") else ""
+            person["flag"] = {"kind": "usage", "text": f"Usage at {u['fiveHour']}% of the 5-hour limit{reset}"}
         people.append(person)
         if ask is not None:
             perm = ask.get("kind") == "notify" and ask.get("type") == "permission_prompt"
@@ -517,6 +524,20 @@ def cached_channel(states):
     return [(m, m["line"]) for m in sorted(keep.values(), key=lambda m: -float(m["ts"]))]
 
 
+def read_usage(states):
+    """{person: {fiveHour, resetsAt, sevenDay, at}} from STATE/usage/<person>.json (written by the status line)."""
+    out = {}
+    for st in states:
+        for f in sorted((Path(st) / "usage").glob("*.json")):
+            try:
+                u = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if u.get("at", 0) > out.get(f.stem, {}).get("at", 0):
+                out[f.stem] = u
+    return out
+
+
 def gather(states, spool=None):
     """All events and read receipts from the state dirs."""
     spool, events, deliveries = spool or Spool(), [], []
@@ -550,7 +571,7 @@ def local_team(repo=None, states=None, now=None, write=False):
         except (subprocess.CalledProcessError, OSError):
             repo = None
     events, deliveries = gather(states)
-    team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me())
+    team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me(), usage=read_usage(states))
     team["builtAt"] = round(now or time.time(), 3)
     if write:
         write_snapshot(team, states[0])
@@ -585,7 +606,7 @@ class Live:
             events, deliveries = gather(self.states, self.spool)
             now = time.time()
             team = build_state(events, deliveries, self.repo, cached_channel(self.states),
-                               now=now, name=AC.me())
+                               now=now, name=AC.me(), usage=read_usage(self.states))
             team["builtAt"] = round(now, 3)
             if self.slack_error:
                 team.setdefault("warnings", []).append(f"channel: {self.slack_error}")

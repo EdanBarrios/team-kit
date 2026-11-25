@@ -84,7 +84,7 @@ button { cursor: pointer; }
 .col { display: grid; gap: 18px; min-height: 0; }
 .col.l { grid-template-rows: auto minmax(0, 1fr); }
 .col.r { grid-template-rows: minmax(0, 1fr) auto; }
-.card { background: var(--tile); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px 18px; min-width: 0; min-height: 0; }
+.card { background: var(--tile); border: 1px solid var(--line); border-radius: var(--r-card); padding: 14px 18px; min-width: 0; min-height: 0; }
 .card-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .card-h h2 { font-size: 17px; font-weight: 600; }
 .card-h .aside { color: var(--ink-3); font-size: 12.5px; }
@@ -116,23 +116,31 @@ button { cursor: pointer; }
 /* ---------- hero: where everyone is ---------- */
 .people { display: grid; gap: 4px; }
 .person { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 14px; align-items: start; width: 100%;
-  padding: 10px 12px; border-radius: var(--r-tile); background: transparent; border: 0; text-align: left; }
+  padding: 7px 12px; border-radius: var(--r-tile); background: transparent; border: 0; text-align: left; }
 .person:hover { background: var(--tile-2); }
 .person[aria-expanded="true"] { background: var(--tile-3); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
 .person .nm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .person .nm b { font-size: 15px; font-weight: 600; }
-.person .sum { font-size: 17px; font-weight: 500; line-height: 1.35; margin-top: 6px; text-wrap: pretty; }
-.person .flag { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.person .sum { font-size: 16.5px; font-weight: 500; line-height: 1.32; margin-top: 4px; text-wrap: pretty; }
+.person .flag { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--ink-2); }
 .person .flag .i { width: 15px; height: 15px; margin-top: 1px; }
 .person .flag.collision .i { color: var(--clash); }
 .person .flag.unread .i { color: var(--halo); }
+.person .flag.usage .i { color: var(--fail); }
+.use { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.use .i { width: 13px; height: 13px; }
+.use.warm { color: var(--clash); }
+.use.hot { color: var(--fail-ink); background: var(--fail); padding: 1px 7px 1px 5px; border-radius: 999px; font-weight: 600; }
+.meter { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 6px; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--ink-3); }
+.meter i.warm { background: var(--clash); } .meter i.hot { background: var(--fail); }
 .person .meta { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; text-align: right; padding-top: 3px; font-variant-numeric: tabular-nums; }
 .person .meta .unread { display: inline-flex; margin-top: 6px; }
 
 /* ---------- needs a human ---------- */
 .needs { display: flex; flex-direction: column; }
 .needlist { overflow: auto; min-height: 0; margin: 0 -6px; padding: 0 6px; }
-.ask { padding: 11px 0; border-top: 1px solid var(--line); }
+.ask { padding: 9px 0; border-top: 1px solid var(--line); }
 .ask:first-child { border-top: 0; padding-top: 4px; }
 .ask-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .kind { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(245,197,66,.18); color: var(--need); }
@@ -435,7 +443,8 @@ button { cursor: pointer; }
     reply: '<path d="M10 8L5 12l5 4M5 12h9a5 5 0 0 1 5 5v1"/>',
     nudge: '<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',
     light: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>',
-    file: '<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>'
+    file: '<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>',
+    gauge: '<path d="M4.5 17a8 8 0 1 1 15 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/>'
   };
   function icon(n) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
 
@@ -450,6 +459,10 @@ button { cursor: pointer; }
   var CHECK = { passing: { cls: "pass", icon: "check", word: "Passing" }, failing: { cls: "fail", icon: "x", word: "Failing" }, none: { cls: "none", icon: "dash", word: "No checks" } };
   var KIND = { blocked: { icon: "ask", word: "Question" }, stale: { icon: "stale", word: "Stale" }, approve: { icon: "ship", word: "Ship" } };
   var ACT = { Answer: "reply", Nudge: "nudge", Approve: "check" };
+  function lvl(pct) { return pct >= 85 ? "hot" : pct >= 60 ? "warm" : ""; }
+  function resetTime(r) { if (r == null) return ""; if (typeof r === "number") { var d = new Date(r * 1000); return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); } return String(r); }
+  function useTag(p) { var u = p.usage; if (!u || u.fiveHour == null) return "";
+    return '<span class="use ' + lvl(u.fiveHour) + '" title="5-hour usage limit' + (u.resetsAt ? ", resets " + esc(resetTime(u.resetsAt)) : "") + '">' + icon("gauge") + u.fiveHour + '%</span>'; }
   function chip(p) {
     if (p.stateText === "Session ended") return '<span class="chip soft">' + icon("dash") + 'Offline</span>';   // not waiting on anyone
     var s = STATE[p.state] || STATE.working; return '<span class="chip ' + s.cls + '">' + icon(s.icon) + esc(p.stateText) + '</span>'; }
@@ -475,11 +488,11 @@ button { cursor: pointer; }
     if (!T.people.length) { $("#people").innerHTML = '<p class="empty-state">No agents yet. Each teammate shows up here when their Claude Code session starts in this repo.</p>'; return; }
     $("#people").innerHTML = T.people.map(function (p) {
       var unread = p.unread.length ? '<span class="unread chip soft">' + p.unread.length + ' unread</span>' : "";
-      var flag = p.flag ? '<p class="flag ' + p.flag.kind + '">' + icon(p.flag.kind === "unread" ? "eyeoff" : "warn") + '<span>' + esc(p.flag.text) + '</span></p>' : "";
+      var flag = p.flag ? '<p class="flag ' + p.flag.kind + '">' + icon(p.flag.kind === "unread" ? "eyeoff" : p.flag.kind === "usage" ? "gauge" : "warn") + '<span>' + esc(p.flag.text) + '</span></p>' : "";
       return '<button type="button" class="person" data-person="' + p.id + '" aria-expanded="false" aria-controls="drawer">' + av(p.id, "xl") +
         '<span><span class="nm"><b>' + esc(p.name) + '</b>' + chip(p) + '</span>' +
         '<p class="sum">' + esc(p.summary) + '</p>' + flag + '</span>' +
-        '<span class="meta">' + esc(p.since) + '<br>' + unread + '</span></button>';
+        '<span class="meta">' + esc(p.since) + '<br>' + useTag(p) + (unread ? '<br>' + unread : "") + '</span></button>';
     }).join("");
   }
 
@@ -675,6 +688,9 @@ button { cursor: pointer; }
           (x.collision ? '<span class="tag clash">' + icon("warn") + 'Collision</span>' : "") + '</div>'; }).join("") + '</div>' +
       '<div class="sec"><h3>Assumes</h3>' + p.assumes.map(function (x) {
         return '<div class="li"><span class="k">' + esc(x.fact) + '@' + x.v + '</span>' + fstatus(x) + '</div>'; }).join("") + '</div>' +
+      (p.usage && p.usage.fiveHour != null ? '<div class="sec"><h3>Usage</h3><div class="li"><span class="k">5-hour limit<small>' + (p.usage.resetsAt ? "Resets " + esc(resetTime(p.usage.resetsAt)) : "") + '</small></span><b>' + p.usage.fiveHour + '%</b></div>' +
+        '<div class="meter" role="img" aria-label="' + p.usage.fiveHour + '% of the 5-hour limit"><i class="' + lvl(p.usage.fiveHour) + '" style="width:' + Math.min(100, p.usage.fiveHour) + '%"></i></div>' +
+        (p.usage.sevenDay != null ? '<div class="li" style="margin-top:6px"><span class="k">Weekly limit</span><span>' + p.usage.sevenDay + '%</span></div>' : "") + '</div>' : "") +
       '<div class="sec" id="dsend"><button type="button" class="act" data-msg="' + p.id + '">' + icon("send") + 'Message ' + esc(p.name) + '’s agent</button></div>';
   }
   function areaBody(a) {

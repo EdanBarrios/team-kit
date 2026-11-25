@@ -47,8 +47,53 @@ def load_team():
     return team, age
 
 
+def _kit_env(key):
+    """A value from the kit's .env (agentchat reads it the same way). Only names, never the token."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")) as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
 def me():
-    return (os.environ.get("AGENTCHAT_NAME") or "").strip().lower()
+    return (os.environ.get("AGENTCHAT_NAME") or _kit_env("AGENTCHAT_NAME")).strip().lower()
+
+
+def record_usage(stdin_text):
+    """Save this session's rate-limit reading for the team (STATE/usage/<me>.json). Claude Code hands it
+    only to the status line, so this is the one place that can share it."""
+    who = me()
+    if not who or os.environ.get("TEAMKIT_SNAPSHOT"):
+        return
+    try:
+        rl = (json.loads(stdin_text or "{}") or {}).get("rate_limits") or {}
+    except ValueError:
+        return
+    five, seven = rl.get("five_hour") or {}, rl.get("seven_day") or {}
+    if five.get("used_percentage") is None:
+        return
+    u = {"fiveHour": int(float(five["used_percentage"])), "resetsAt": five.get("resets_at"),
+         "sevenDay": int(float(seven["used_percentage"])) if seven.get("used_percentage") is not None else None,
+         "at": time.time()}
+    p = os.path.join(state_dir(), "usage", who + ".json")
+    try:
+        with open(p) as f:
+            old = json.load(f)
+        if old.get("fiveHour") == u["fiveHour"] and time.time() - old.get("at", 0) < 60:
+            return
+    except (OSError, ValueError):
+        pass
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p + ".tmp", "w") as f:
+            json.dump(u, f)
+        os.replace(p + ".tmp", p)
+    except OSError:
+        pass
 
 
 def short(path):
@@ -95,6 +140,11 @@ def team_row(team, age):
         if e.get("stale"):
             note = e.get("staleNote") or f"{e.get('fact')}@{e.get('version')}"
             parts.append(f"{ORG}stale: {clip(note, 34)}{R}")
+
+    for p in team.get("people") or []:
+        u = p.get("usage") or {}
+        if p.get("id", "").lower() != who and u.get("fiveHour", 0) >= 85:
+            parts.append(f"{RED}{p.get('name')} at {u['fiveHour']}% usage{R}")
 
     failing = [p.get("name") for p in team.get("people") or [] if p.get("state") == "failing"]
     if who in [f.lower() for f in failing]:
@@ -182,6 +232,7 @@ def refresh_snapshot(stdin_text):
 def cmd_line():
     stdin_text = sys.stdin.read() if not sys.stdin.isatty() else ""
     refresh_snapshot(stdin_text)
+    record_usage(stdin_text)
     mine = own_line(stdin_text)
     if mine:
         print(mine)
