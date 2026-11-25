@@ -305,6 +305,57 @@ button { cursor: pointer; }
 .facts .f { font-weight: 600; white-space: nowrap; }
 .facts .t { color: var(--ink-2); min-width: 220px; }
 
+/* ---------- stats ---------- */
+.stats { height: 100%; overflow: auto; display: grid; grid-auto-rows: max-content; gap: 18px; align-content: start; padding-right: 2px; }
+.stats-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stats-h p { color: var(--ink-2); font-size: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+.tile { display: grid; grid-template-rows: auto auto 1fr; gap: 2px; min-height: 150px; }
+.tile h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.tile .big { font-size: 34px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile .big small { font-size: 15px; font-weight: 500; color: var(--ink-2); margin-left: 3px; letter-spacing: 0; }
+.tile .sub { font-size: 12.5px; color: var(--ink-2); }
+.tile .viz { position: relative; align-self: end; height: 46px; margin-top: 8px; }
+.spark { width: 100%; height: 100%; overflow: visible; display: block; }
+.lolli { position: absolute; bottom: 0; width: 2px; margin-left: -1px; background: rgba(255,255,255,.45); border-radius: 1px; }
+.lolli::after { content: ""; position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--pc, #fff); }
+.lolli.open { background: rgba(235,214,150,.55); } .lolli.open::after { background: var(--need); }
+.baseline { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: rgba(255,255,255,.16); }
+.mini { display: flex; gap: 10px; align-items: flex-end; height: 100%; }
+.mini i { flex: 1; max-width: 26px; border-radius: 4px 4px 0 0; background: rgba(255,255,255,.16); min-height: 2px; }
+.st-mid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; }
+.bars { display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: 190px auto; column-gap: 8px; }
+.bars .yaxis { position: relative; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.bars .yaxis span { position: absolute; right: 0; transform: translateY(50%); }
+.bars .plot { position: relative; display: flex; gap: 6px; align-items: flex-end; }
+.bars .grid { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255,255,255,.07); }
+.bars .bar { position: relative; flex: 1; height: 100%; display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; z-index: 1; }
+.bars .bar:hover { background: rgba(255,255,255,.04); border-radius: 6px; }
+.bars .seg { background: var(--pc); min-height: 3px; width: 100%; max-width: 26px; }
+.bars .seg:last-child { border-radius: 4px 4px 0 0; }
+.bars .xaxis { grid-column: 2; display: flex; gap: 6px; font-size: 11.5px; color: var(--ink-3); margin-top: 6px; }
+.bars .xaxis span { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; }
+.ppl td { vertical-align: middle; font-variant-numeric: tabular-nums; }
+.ppl td:not(:first-child), .ppl th:not(:first-child) { text-align: right; }
+.ppl .who { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.ppl .bad { color: #f3d3d3; }
+.reach { display: grid; gap: 2px; }
+.rrow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 150px; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.rrow:first-child { border-top: 0; }
+.rrow b { display: block; font-size: 14px; font-weight: 600; }
+.rrow small { font-size: 12px; color: var(--ink-3); }
+.track { position: relative; height: 26px; }
+.track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: rgba(255,255,255,.1); }
+.track .span { position: absolute; top: 50%; height: 2px; margin-top: -1px; background: rgba(171,216,243,.45); border-radius: 1px; }
+.track .av { position: absolute; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px rgba(30,40,50,.9); }
+.track .origin { position: absolute; left: 0; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; }
+.rrow .end { text-align: right; font-size: 12.5px; color: var(--ink-2); }
+.raxis { display: grid; grid-template-columns: 170px minmax(0, 1fr) 150px; gap: 14px; font-size: 11.5px; color: var(--ink-3); }
+.raxis div { display: flex; justify-content: space-between; }
+.tip { position: fixed; z-index: 20; pointer-events: none; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; line-height: 1.35;
+  background: rgba(20,30,38,.95); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 10px 30px rgba(0,0,0,.35); max-width: 260px; }
+.tip b { font-weight: 600; }
+
 /* ---------- other tabs ---------- */
 .empty-state { color: var(--ink-2); font-size: 14px; padding: 6px 2px 10px; max-width: 46ch; }
 .soon { height: 100%; display: grid; place-items: center; }
@@ -322,6 +373,9 @@ button { cursor: pointer; }
 /* ---------- smaller screens ---------- */
 @media (max-width: 1100px) {
   .contract { grid-template-columns: 1fr; height: auto; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-mid { grid-template-columns: 1fr; }
+  .stats { height: auto; overflow: visible; }
   .changes { max-height: 340px; }
   .stage { align-items: flex-start; padding-top: 16px; padding-bottom: 16px; }
   .panel { height: auto; min-height: 0; max-height: none; overflow: visible; }
@@ -417,9 +471,26 @@ button { cursor: pointer; }
         </div>
       </div>
     </div>
-    <div class="view" data-view="stats" hidden>
-      <div class="soon"><div class="card"><h2>Stats</h2>
-        <p>Next up: ships per person and hour, tokens, how long asks waited for a human, and stale assumptions caught. After the hackathon it becomes a report you can share.</p></div></div>
+    <div class="view stats" data-view="stats" hidden>
+      <div class="stats-h">
+        <p id="st-range"></p>
+        <button type="button" class="act ghost" id="copy-report"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h11v12H8zM5 16V4h11"/></svg>Copy Report</button>
+      </div>
+      <div class="tiles" id="st-tiles"></div>
+      <div class="st-mid">
+        <section class="card" aria-labelledby="st-merges-h">
+          <div class="card-h"><h2 id="st-merges-h">Merges Over Time</h2><div class="legend" id="st-legend"></div></div>
+          <div class="bars" id="st-bars"></div>
+        </section>
+        <section class="card" aria-labelledby="st-people-h">
+          <div class="card-h"><h2 id="st-people-h">By Person</h2><span class="aside" id="st-people-aside"></span></div>
+          <div class="tablewrap"><table class="facts ppl" id="st-people"></table></div>
+        </section>
+      </div>
+      <section class="card" aria-labelledby="st-reach-h">
+        <div class="card-h"><h2 id="st-reach-h">Contract Reach</h2><span class="aside">How long each change took to reach every agent</span></div>
+        <div class="reach" id="st-reach"></div>
+      </section>
     </div>
 
     <aside class="drawer" id="drawer" hidden aria-labelledby="drawer-title"></aside>
@@ -427,6 +498,7 @@ button { cursor: pointer; }
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="tip" id="tip" role="tooltip" hidden></div>
 
 <script src="sample.js"></script>
 <script src="feed.js"></script>
@@ -927,12 +999,97 @@ button { cursor: pointer; }
   window.addEventListener("resize", function () { clearTimeout(roomTimer); roomTimer = setTimeout(paintRoom, 150); });
   paintRoom();
 
+
+  // ---- stats: what the hackathon produced, and the report to share after it ----
+  function mins(m) { if (m == null) return "–"; m = Math.round(m); return m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : ""); }
+  function pc(id) { var p = P[id]; return PC[p && p.color] || "#c9d2dc"; }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function renderStats() {
+    var S = T.stats;
+    if (!S) { $("#st-tiles").innerHTML = '<p class="empty-state">Stats start once agents are working in this repo.</p>'; return; }
+    var M = S.merges, Wt = S.waits, Cn = S.contract, B = M.buckets, ids = S.people.map(function (p) { return p.id; });
+    $("#st-range").textContent = "Since " + S.since + ", " + S.until + " now. Bars are " + mins(S.step) + " each.";
+    // tiles
+    var tot = B.map(function (b) { var n = 0; for (var k in b.by) n += b.by[k]; return n; }), mx = Math.max.apply(null, tot.concat([1]));
+    var pts = tot.map(function (v, i) { return f(i / Math.max(1, tot.length - 1) * 100) + "," + f(30 - v / mx * 26); });
+    var spark = '<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path d="M0,30 L' + pts.join(" L") + ' L100,30 Z" fill="rgba(171,216,243,.14)"/>' +
+      '<path d="M' + pts.join(" L") + '" fill="none" stroke="#abd8f3" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>';
+    var span = Math.max(1, (Date.now() / 1000 - S.sinceTs)), x = function (ts) { return f(Math.min(100, Math.max(0, (ts - S.sinceTs) / span * 100))); };
+    if (T.source !== "live") { var last = Math.max.apply(null, Wt.list.map(function (w) { return w.ts; }).concat(Cn.changes.map(function (c) { return c.ts; })).concat([S.sinceTs + 1])); span = Math.max(1, last - S.sinceTs) * 1.04; }
+    var wmax = Math.max.apply(null, Wt.list.map(function (w) { return w.min; }).concat([1]));
+    var waits = Wt.list.map(function (w) { return '<i class="lolli' + (w.open ? " open" : "") + '" style="left:' + x(w.ts) + '%;height:' + f(8 + w.min / wmax * 36) + 'px;--pc:' + pc(w.who) + '" data-tip="<b>' + esc(w.who) + '’s agent</b> waited ' + esc(mins(w.min)) + (w.open ? ", still waiting" : "") + ' from ' + esc(w.t) + '"></i>'; }).join("");
+    var cmax = Math.max.apply(null, Cn.changes.map(function (c) { return Math.max.apply(null, c.readers.map(function (r) { return r.min; }).concat([0])); }).concat([1]));
+    var reach = Cn.changes.map(function (c) { var slow = Math.max.apply(null, c.readers.map(function (r) { return r.min; }).concat([0]));
+      return '<i class="lolli' + (c.unread.length ? " open" : "") + '" style="left:' + x(c.ts) + '%;height:' + f(8 + slow / cmax * 36) + 'px;--pc:#abd8f3" data-tip="<b>' + esc(c.fact) + '</b> at ' + esc(c.t) + (c.unread.length ? ", not yet read by " + esc(list(c.unread)) : ", everyone had it in " + esc(mins(slow))) + '"></i>'; }).join("");
+    var held = S.people.filter(function (p) { return p.held; });
+    $("#st-tiles").innerHTML =
+      '<section class="card tile"><h3>Merges</h3><div class="big">' + M.total + '</div><div class="sub">' + esc(S.people.slice().sort(function (a, b) { return b.merges - a.merges; }).filter(function (p) { return p.merges; }).map(function (p) { return p.id + " " + p.merges; }).join(", ") || "None yet") + '</div><div class="viz">' + spark + '</div></section>' +
+      '<section class="card tile"><h3>Waits on a Person</h3><div class="big">' + (Wt.median == null ? "–" : Math.round(Wt.median) + '<small>min median</small>') + '</div><div class="sub">' + plural(Wt.count, "wait") + (Wt.longest != null ? ", longest " + mins(Wt.longest) : "") + (Wt.open ? ", " + Wt.open + " now" : "") + '</div><div class="viz"><span class="baseline"></span>' + waits + '</div></section>' +
+      '<section class="card tile"><h3>Contract Reach</h3><div class="big">' + (Cn.medianRead == null ? "–" : Math.round(Cn.medianRead) + '<small>min median</small>') + '</div><div class="sub">' + plural(Cn.changes.length, "change") + (Cn.slowestRead != null ? ", slowest " + mins(Cn.slowestRead) : "") + '</div><div class="viz"><span class="baseline"></span>' + reach + '</div></section>' +
+      '<section class="card tile"><h3>Caught by the Gate</h3><div class="big">' + S.caught.held + '</div><div class="sub">' + (S.caught.held ? "Commits held until the agent read the latest" : "No commit needed holding") + '</div><div class="viz"><div class="mini">' +
+        S.people.map(function (p) { return '<i style="height:' + f(4 + p.held / Math.max(1, S.caught.held) * 42) + 'px;background:' + (p.held ? pc(p.id) : "rgba(255,255,255,.16)") + '" data-tip="<b>' + esc(p.id) + '</b>: ' + plural(p.held, "commit") + ' held"></i>'; }).join("") + '</div></div></section>';
+    // merges over time: one segment per person per bar
+    var top = Math.max(2, Math.ceil(mx / 2) * 2), ticks = [0, top / 2, top];
+    $("#st-legend").innerHTML = ids.map(function (id) { return '<span><svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="' + pc(id) + '"/></svg>' + esc(id) + '</span>'; }).join("");
+    var every = Math.ceil(B.length / 8);
+    $("#st-bars").innerHTML = '<div class="yaxis">' + ticks.map(function (t) { return '<span style="bottom:' + f(t / top * 100) + '%">' + t + '</span>'; }).join("") + '</div>' +
+      '<div class="plot">' + ticks.map(function (t) { return '<span class="grid" style="bottom:' + f(t / top * 100) + '%"></span>'; }).join("") +
+      B.map(function (b, i) { var n = tot[i], parts = ids.filter(function (id) { return b.by[id]; });
+        return '<div class="bar" data-tip="<b>' + esc(b.t) + '</b>: ' + (n ? esc(parts.map(function (id) { return id + " " + b.by[id]; }).join(", ")) : "no merges") + '">' +
+          parts.map(function (id) { return '<i class="seg" style="--pc:' + pc(id) + ';height:calc(' + f(b.by[id] / top * 100) + '% - 2px)"></i>'; }).join("") + '</div>'; }).join("") + '</div>' +
+      '<div class="xaxis">' + B.map(function (b, i) { return '<span>' + (i % every ? "" : esc(b.t.replace(" PM", "").replace(" AM", ""))) + '</span>'; }).join("") + '</div>';
+    // by person
+    $("#st-people-aside").textContent = "Checks are ./check runs";
+    $("#st-people").innerHTML = '<thead><tr><th>Person</th><th>Merges</th><th>Turns</th><th>Checks</th><th>Waited</th></tr></thead><tbody>' +
+      S.people.map(function (p) { var c = p.checks, runs = c.pass + c.fail;
+        return '<tr><td><span class="who">' + av(p.id, "sm") + esc(p.id) + '</span></td><td>' + p.merges + '</td><td>' + p.turns + '</td>' +
+          '<td' + (c.fail ? ' class="bad"' : "") + ' title="' + c.pass + " passed, " + c.fail + ' failed">' + (runs ? c.pass + "/" + runs : "–") + '</td>' +
+          '<td title="' + plural(p.waits, "wait") + ', longest ' + esc(mins(p.longestWait)) + '">' + (p.waits ? mins(p.waitMin) : "–") + '</td></tr>'; }).join("") + '</tbody>';
+    // contract reach: when each agent first saw each change
+    if (!Cn.changes.length) { $("#st-reach").innerHTML = '<p class="empty-state">No contract changes yet. Each change shows how long it took to reach every agent.</p>'; return; }
+    var scale = Math.max(5, Math.ceil(cmax / 5) * 5);
+    $("#st-reach").innerHTML = Cn.changes.slice().reverse().map(function (c) {
+      var slow = Math.max.apply(null, c.readers.map(function (r) { return r.min; }).concat([0]));
+      return '<div class="rrow"><div><b>' + esc(c.fact) + '</b><small>' + esc(c.who) + ', ' + esc(c.t) + '</small></div><div class="track"><span class="origin"></span>' +
+        '<span class="span" style="left:0;width:' + f(slow / scale * 100) + '%"></span>' +
+        c.readers.map(function (r) { return '<span style="position:absolute;left:' + f(r.min / scale * 100) + '%;top:0;bottom:0" data-tip="<b>' + esc(r.who) + '’s agent</b> read it after ' + esc(mins(r.min)) + '">' + av(r.who, "sm") + '</span>'; }).join("") + '</div>' +
+        '<div class="end">' + (c.unread.length ? '<span class="tag need">' + icon("eyeoff") + 'Not read: ' + esc(list(c.unread)) + '</span>' : 'Everyone in ' + esc(mins(slow))) + '</div></div>';
+    }).join("") + '<div class="raxis"><span></span><div><span>Posted</span><span>' + scale / 2 + ' min</span><span>' + scale + ' min</span></div><span></span></div>';
+  }
+  function report() {
+    var S = T.stats, L = [], M = S.merges, Wt = S.waits, Cn = S.contract;
+    L.push("# " + T.project + ": team report", "");
+    L.push((T.event ? T.event + ", " : "") + S.since + " to " + S.until, "");
+    L.push("- " + plural(M.total, "merge") + (M.total ? ": " + S.people.filter(function (p) { return p.merges; }).sort(function (a, b) { return b.merges - a.merges; }).map(function (p) { return p.id + " " + p.merges; }).join(", ") : ""));
+    if (Wt.count) L.push("- Agents waited on a person " + plural(Wt.count, "time") + "; median " + mins(Wt.median) + ", longest " + mins(Wt.longest));
+    if (Cn.changes.length) L.push("- " + plural(Cn.changes.length, "contract change") + (Cn.medianRead != null ? " reached the other agents in a median of " + mins(Cn.medianRead) + " (slowest " + mins(Cn.slowestRead) + ")" : ""));
+    L.push("- The commit gate held " + plural(S.caught.held, "commit") + " until the agent had read the latest", "");
+    L.push("| Person | Merges | Turns | Checks passed | Waits | Time waited |", "|---|---:|---:|---:|---:|---:|");
+    S.people.forEach(function (p) { L.push("| " + p.id + " | " + p.merges + " | " + p.turns + " | " + p.checks.pass + "/" + (p.checks.pass + p.checks.fail) + " | " + p.waits + " | " + mins(p.waitMin) + " |"); });
+    if (M.list && M.list.length) { L.push("", "## What merged", ""); M.list.forEach(function (m) { L.push("- " + m.t + ", " + m.who + ": " + m.title + (m.areas && m.areas.length ? " (" + m.areas.join(", ") + ")" : "")); }); }
+    if (Cn.changes.length) { L.push("", "## Contract changes", ""); Cn.changes.forEach(function (c) { L.push("- " + c.t + ", " + c.fact + " by " + c.who + ": " + c.text); }); }
+    return L.join("\n") + "\n";
+  }
+  $("#copy-report").addEventListener("click", function () {
+    if (!T.stats) return;
+    var text = report();
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast("Report copied as Markdown. Paste it anywhere."); },
+      function () { var w = window.open("", "_blank"); if (w) { w.document.body.innerText = text; } else toast("Couldn’t copy the report."); });
+  });
+  var tip = $("#tip");
+  document.addEventListener("mouseover", function (e) { var t = e.target.closest("[data-tip]"); if (!t) { tip.hidden = true; return; }
+    tip.innerHTML = t.dataset.tip; tip.hidden = false; });
+  document.addEventListener("mousemove", function (e) { if (tip.hidden) return;
+    var w = tip.offsetWidth, h = tip.offsetHeight, x = e.clientX + 14, y = e.clientY + 16;
+    if (x + w > innerWidth - 8) x = e.clientX - w - 14; if (y + h > innerHeight - 8) y = e.clientY - h - 16;
+    tip.style.left = x + "px"; tip.style.top = y + "px"; });
+
   function renderAll() { index(); C = T.contract; if (C && C.changes && !C.changes.some(function (x) { return x.id === selChange; })) selChange = C.changes[0] && C.changes[0].id;
-    renderHeader(); renderPeople(); renderNeeds(); renderFeed(); renderContract(); buildMap(); }
+    renderHeader(); renderPeople(); renderNeeds(); renderFeed(); renderContract(); renderStats(); buildMap(); }
   window.addEventListener("team:update", function (e) {
     var busy = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName);
     T = e.detail;
-    if (busy) { index(); renderHeader(); renderPeople(); renderFeed(); buildMap(); return; }   // don't wipe a reply being typed
+    if (busy) { index(); renderHeader(); renderPeople(); renderFeed(); renderStats(); buildMap(); return; }   // don't wipe a reply being typed
     renderAll();
   });
   renderAll();

@@ -5,7 +5,7 @@ import sys
 
 REQ = {
     "top": {"project": str, "now": str, "people": list, "areas": list, "edges": list, "needs": list, "posts": list,
-            "changes": list},
+            "changes": list, "stats": dict},
     "person": {"id": str, "name": str, "initial": str, "color": int, "state": str, "stateText": str, "since": str,
                "turns": int, "summary": str, "files": list, "assumes": list, "unread": list},
     "file": {"path": str},

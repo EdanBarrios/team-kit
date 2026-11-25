@@ -302,11 +302,12 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             warnings.append(f"git: {str(e)[:120]}")
 
     # posts, newest first, with read receipts
-    posts = []
+    posts, line_of = [], {}
     for m, line in messages[:POSTS_LIMIT]:
         p = parse_post(m, line)
         ts = float(m.get("ts", 0))
         p = {"id": m.get("ts", ""), "ts": ts, "time": clock(ts), **p}
+        line_of[p["id"]] = line
         rb = [n for n in names if n == p["who"] and not p.get("human") or line in read.get(n, ())]
         p["readBy"] = rb
         p["notReadBy"] = [n for n in names if n not in rb and not (n == p["who"] and not p.get("human"))]
@@ -469,13 +470,16 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                           "action": "Answer", "draft": "", "placeholder": f"Answer {p['who']}'s agent"})
 
     changes = recent_changes(repo, up, commits, posts, by, names, tests, area_of, now)
+    areas_of = lambda fl: [aid for aid, under in tests if any(under(f) for f in fl)]
+    stats = build_stats(by, names, git_merges(repo, up, commits, names, areas_of, 400,
+                                              since=now - 7 * 86400), posts, line_of, deliveries, now, env)
     for a in areas:
         if any(c["kind"] == "merged" and a["id"] in c["areas"] and now - c["ts"] < FRESH for c in changes):
             a["fresh"] = True
 
     team = {"source": "live", "project": env.get("AGENTCHAT_PROJECT") or (Path(repo).name if repo else ""),
             "now": clock(now), "me": name, "people": people, "areas": areas, "edges": edges, "needs": needs,
-            "posts": posts, "changes": changes}
+            "posts": posts, "changes": changes, "stats": stats}
     if env.get("AGENTCHAT_EVENT"):
         team["event"] = env["AGENTCHAT_EVENT"]
     for key, var in (("deadline", "AGENTCHAT_DEADLINE"), ("freeze", "AGENTCHAT_FREEZE")):
@@ -492,41 +496,145 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
     return team
 
 
+def git_merges(repo, up, commits, names, areas_of, limit, since=0):
+    """What merged into the team's branch, newest first: direct commits and merge commits (a merged PR is one
+    row, titled by the PR), not a merged branch's own commits and nothing that is only in this clone."""
+    out = []
+    if not repo or not commits:
+        return out
+    try:
+        main = set(AC.git("-C", repo, "rev-list", "--first-parent", "-n", str(max(60, limit * 3)), up or "HEAD").split())
+    except (subprocess.CalledProcessError, OSError):
+        return out
+    for c in commits:   # newest first
+        if len(out) >= limit or c["ts"] < since:
+            break
+        if not any(full.startswith(c["sha"]) for full in main):
+            continue
+        files, title = c["files"], c["subject"]
+        try:
+            if not files:   # a merge commit: what the merge brought in
+                parents = AC.git("-C", repo, "rev-list", "--parents", "-n", "1", c["sha"]).split()
+                if len(parents) > 2:
+                    files = [f for f in AC.git("-C", repo, "diff", "--name-only", parents[1], c["sha"]).splitlines() if f]
+                    pr = re.match(r"Merge pull request (#\d+)", title)
+                    body = [l.strip() for l in AC.git("-C", repo, "log", "-1", "--format=%b", c["sha"]).splitlines() if l.strip()]
+                    if pr and body:
+                        title = f"{body[0]} ({pr.group(1)})"
+        except (subprocess.CalledProcessError, OSError):
+            pass
+        if not files:
+            continue
+        who = next((n for n in names if matches_author(n, c["author"], c["email"])),
+                   (c["author"].split() or [""])[0].lower())
+        out.append({"id": f"commit-{c['sha']}", "ts": c["ts"], "kind": "merged", "who": who, "title": title,
+                    "files": files[:6], "nfiles": len(files), "areas": areas_of(files), "sha": c["sha"]})
+    return out
+
+
+def wait_episodes(evs, now):
+    """[(start, end or None, who)]: stretches where this agent sat waiting on its person. A wait starts when a
+    turn ends or Claude Code asks for something, and ends when the person prompts or the agent acts again.
+    A session ending closes it without counting it (nobody was being waited on)."""
+    out, start = [], None
+    for e in evs:
+        k = e.get("kind")
+        if k == "stop" or (k == "notify" and e.get("type") in WAITING_NOTES):
+            if start is None:
+                start = e["ts"]
+        elif k == "end":
+            start = None
+        elif k in ("prompt", "tool", "check", "commit", "push", "held") and start is not None:
+            out.append((start, e["ts"]))
+            start = None
+    if start is not None:
+        out.append((start, None))
+    return out
+
+
+STEPS = (5, 10, 15, 20, 30, 60, 120, 180, 360, 720, 1440)   # minutes per bar on Stats
+
+
+def build_stats(by, names, merges, posts, line_of, deliveries, now, env):
+    """The Stats tab and the after-hackathon report: merges over time and by person, how long agents waited
+    on a person, how fast contract changes reached every agent, and what the gate caught."""
+    starts = [e["ts"] for n in names for e in by[n]] + [m["ts"] for m in merges]
+    start = at_today(env.get("AGENTCHAT_START", ""), now) or (min(starts) if starts else now - 3600)
+    start = min(start, now - 600)
+    span = (now - start) / 60
+    step = next((m for m in STEPS if span / m <= 16), STEPS[-1])
+    t0 = datetime.fromtimestamp(start)   # the first bar starts on a round time
+    unit = min(step, 60)
+    t0 = t0.replace(minute=t0.minute // unit * unit, second=0, microsecond=0).timestamp()
+    buckets = []
+    t = t0
+    while t < now:
+        buckets.append({"t": clock(t), "ts": t, "by": {}})
+        t += step * 60
+    merges = [m for m in merges if m["ts"] >= t0]
+    for m in merges:
+        b = buckets[min(len(buckets) - 1, int((m["ts"] - t0) // (step * 60)))]
+        b["by"][m["who"]] = b["by"].get(m["who"], 0) + 1
+
+    waits = []
+    for n in names:
+        for a, z in wait_episodes(by[n], now):
+            if (z or now) >= t0:
+                waits.append({"who": n, "ts": a, "t": clock(a), "min": round(((z or now) - a) / 60, 1), "open": z is None})
+    done = sorted(w["min"] for w in waits if not w["open"])
+    median = lambda xs: (xs[len(xs) // 2] if len(xs) % 2 else (xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2) if xs else None
+
+    seen = {}   # who -> [(ts, lines)], oldest first
+    for d in sorted(deliveries, key=lambda d: d.get("ts", 0)):
+        w = str(d.get("who") or "").lower()
+        if w and isinstance(d.get("ts"), (int, float)):
+            seen.setdefault(w, []).append((d["ts"], set(x for x in d.get("lines") or [] if isinstance(x, str))))
+    changes = []
+    for p in reversed(posts):   # oldest first
+        if p.get("kind") != "contract" or p["ts"] < t0:
+            continue
+        line, readers, unread = line_of.get(p["id"]), [], []
+        for n in names:
+            if n == p["who"]:
+                continue
+            at = next((ts for ts, ls in seen.get(n, ()) if line in ls), None)
+            if at is None:
+                unread.append(n)
+            else:
+                readers.append({"who": n, "min": round(max(0, at - p["ts"]) / 60, 1)})
+        changes.append({"fact": p.get("fact", ""), "who": p["who"], "t": p["time"], "ts": p["ts"], "text": p["text"],
+                        "readers": readers, "unread": unread})
+    reads = sorted(r["min"] for c in changes for r in c["readers"])
+
+    held = {n: sum(1 for e in by[n] if e.get("kind") == "held" and e["ts"] >= t0) for n in names}
+    people = []
+    for n in sorted(set(names) | {m["who"] for m in merges}):
+        evs = [e for e in by.get(n, []) if e["ts"] >= t0]
+        ws = [w for w in waits if w["who"] == n]
+        checks = [e.get("ok") for e in evs if e.get("kind") == "check"]
+        people.append({"id": n, "merges": sum(1 for m in merges if m["who"] == n),
+                       "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
+                       "checks": {"pass": checks.count(True), "fail": checks.count(False)},
+                       "waits": len(ws), "waitMin": round(sum(w["min"] for w in ws)),
+                       "longestWait": max((w["min"] for w in ws), default=0), "held": held.get(n, 0)})
+    return {"since": clock(t0), "sinceTs": t0, "until": clock(now), "step": step,
+            "merges": {"total": len(merges), "buckets": [{"t": b["t"], "by": b["by"]} for b in buckets],
+                       "list": [{k: m[k] for k in ("who", "title", "ts", "areas")} | {"t": clock(m["ts"])} for m in merges]},
+            "waits": {"count": len(waits), "open": sum(1 for w in waits if w["open"]),
+                      "median": median(done), "longest": max((w["min"] for w in waits), default=None),
+                      "list": sorted(waits, key=lambda w: w["ts"])},
+            "contract": {"changes": changes, "medianRead": median(reads), "slowestRead": reads[-1] if reads else None},
+            "caught": {"held": sum(held.values())},
+            "people": people}
+
+
 def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
     """Recent Changes, newest first: what merged into the team's branch (and which areas it touched), who
     touched someone else's area, who got blocked, contract changes, and commits the gate held."""
     def areas_of(files):
         return [aid for aid, under in tests if any(under(f) for f in files)]
 
-    out = []
-    if repo and commits:
-        try:   # the team's branch as merged: direct commits and merge commits, not a merged branch's own commits
-            main = AC.git("-C", repo, "rev-list", "--first-parent", "-n", "60", up or "HEAD").split()
-        except (subprocess.CalledProcessError, OSError):
-            main = []
-        for c in commits:   # newest first
-            if len(out) >= CHANGES_LIMIT:
-                break
-            if not any(full.startswith(c["sha"]) for full in main):
-                continue
-            files, title = c["files"], c["subject"]
-            try:
-                if not files:   # a merge commit: what the merge brought in
-                    parents = AC.git("-C", repo, "rev-list", "--parents", "-n", "1", c["sha"]).split()
-                    if len(parents) > 2:
-                        files = [f for f in AC.git("-C", repo, "diff", "--name-only", parents[1], c["sha"]).splitlines() if f]
-                        pr = re.match(r"Merge pull request (#\d+)", title)
-                        body = [l.strip() for l in AC.git("-C", repo, "log", "-1", "--format=%b", c["sha"]).splitlines() if l.strip()]
-                        if pr and body:
-                            title = f"{body[0]} ({pr.group(1)})"
-            except (subprocess.CalledProcessError, OSError):
-                pass
-            if not files:
-                continue
-            who = next((n for n in names if matches_author(n, c["author"], c["email"])),
-                       (c["author"].split() or [""])[0].lower())
-            out.append({"id": f"commit-{c['sha']}", "ts": c["ts"], "kind": "merged", "who": who, "title": title,
-                        "files": files[:6], "nfiles": len(files), "areas": areas_of(files), "sha": c["sha"]})
+    out = git_merges(repo, up, commits, names, areas_of, CHANGES_LIMIT)
     merges = list(out)
 
     def lead_area(text):   # "web: the tree renders" names the web area
