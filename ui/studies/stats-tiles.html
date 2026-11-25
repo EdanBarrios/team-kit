@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stats tiles: four options</title>
+<link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* A study: four replacements for the lollipop charts in the Waits on a Person and Contract Reach tiles,
+   drawn from the same sample data in the Live page's tile style. */
+:root { --ink: #fff; --ink-2: #e2e8ec; --ink-3: #bcc7cf; --need: #ebd696; --halo: #abd8f3; --line: rgba(255,255,255,.09);
+  --tile: rgba(20,30,44,.28); --font: "Work Sans", system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; color: var(--ink); font: 400 14px/1.4 var(--font); -webkit-font-smoothing: antialiased;
+  background: radial-gradient(120% 80% at 30% 20%, #3a5a86 0%, #263c5a 40%, #1a2638 100%); padding: 28px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+.lede { color: var(--ink-2); margin: 0 0 22px; max-width: 70ch; }
+.opt { display: grid; grid-template-columns: 220px repeat(2, minmax(0, 330px)); gap: 18px; align-items: stretch; margin-bottom: 18px;
+  padding: 18px; border-radius: 22px; background: linear-gradient(180deg, rgba(64,78,92,.46), rgba(50,58,68,.6));
+  border: 1px solid rgba(255,255,255,.15); }
+.opt > div:first-child h2 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
+.opt > div:first-child p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.card { background: var(--tile); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; }
+.tile { display: grid; grid-template-rows: auto auto auto 1fr; gap: 2px; min-height: 168px; }
+.tile h3 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 0; }
+.big { font-size: 34px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+.big small { font-size: 15px; font-weight: 500; color: var(--ink-2); margin-left: 3px; letter-spacing: 0; }
+.sub { font-size: 12.5px; color: var(--ink-2); }
+.viz { align-self: end; margin-top: 10px; }
+.av { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 9.5px; font-weight: 700;
+  color: #14202a; background: var(--pc); flex: none; }
+.ax { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); margin-top: 5px; }
+
+/* A: spread, how long waits lasted */
+.hist { display: flex; gap: 6px; align-items: flex-end; height: 44px; }
+.hist i { flex: 1; border-radius: 4px 4px 0 0; background: rgba(255,255,255,.2); min-height: 3px; }
+.hist i.med { background: var(--halo); }
+.hist + .ax span { flex: 1; text-align: center; }
+
+/* B: over time, a strip in the same 10-minute steps as Merges Over Time */
+.heat { display: flex; gap: 3px; height: 26px; }
+.heat i { flex: 1; border-radius: 4px; background: rgba(171,216,243,var(--a)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.heat i.now { box-shadow: inset 0 0 0 1.5px var(--need); }
+
+/* C: by person */
+.rows { display: grid; gap: 7px; }
+.pr { display: grid; grid-template-columns: 18px minmax(0, 1fr) 46px; gap: 8px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.pr .bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+.pr .bar i { display: block; height: 100%; border-radius: 4px; background: var(--pc); opacity: .85; }
+.pr span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* D: range, every value as a faint tick with the middle half shaded and the median marked */
+.range { position: relative; height: 30px; }
+.range .rail { position: absolute; left: 0; right: 0; top: 14px; height: 2px; background: rgba(255,255,255,.12); border-radius: 1px; }
+.range .iqr { position: absolute; top: 9px; height: 12px; border-radius: 6px; background: rgba(171,216,243,.22); }
+.range .tk { position: absolute; top: 10px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: rgba(255,255,255,.35); }
+.range .md { position: absolute; top: 5px; width: 3px; height: 20px; margin-left: -1.5px; border-radius: 2px; background: #fff; }
+.range .open { background: var(--need); }
+</style>
+</head>
+<body>
+<h1>Stats tiles: four options</h1>
+<p class="lede">Each row redraws the Waits on a Person and Contract Reach tiles with the same sample data. The number on top stays; only the small chart changes.</p>
+<div id="opts"></div>
+<script src="../app/sample.js"></script>
+<script>
+(function () {
+  var S = window.TEAM.stats, W = S.waits, C = S.contract;
+  var PC = { edan: "#d99aae", keon: "#9aa3dc", brendan: "#86cfc4" };
+  var av = function (id) { return '<span class="av" style="--pc:' + PC[id] + '">' + id[0].toUpperCase() + '</span>'; };
+  var reads = []; C.changes.forEach(function (c) { c.readers.forEach(function (r) { reads.push({ who: r.who, min: r.min }); }); });
+  var head = {
+    w: '<h3>Waits on a Person</h3><div class="big">6<small>min median</small></div><div class="sub">12 waits, longest 22 min, 1 now</div>',
+    c: '<h3>Contract Reach</h3><div class="big">3<small>min median</small></div><div class="sub">4 changes, slowest 14 min</div>' };
+  function tile(h, viz) { return '<div class="card tile">' + h + '<div class="viz">' + viz + '</div></div>'; }
+
+  // A: spread
+  var BINS = [[0, 2, "<2"], [2, 5, "2–5"], [5, 10, "5–10"], [10, 20, "10–20"], [20, 1e9, "20+"]];
+  function hist(vals, med) {
+    var n = BINS.map(function (b) { return vals.filter(function (v) { return v >= b[0] && v < b[1]; }).length; }), mx = Math.max.apply(null, n.concat([1]));
+    return '<div class="hist">' + n.map(function (k, i) { var b = BINS[i]; return '<i class="' + (med >= b[0] && med < b[1] ? "med" : "") + '" style="height:' + (k ? 6 + k / mx * 38 : 3) + 'px" title="' + k + ' at ' + b[2] + ' min"></i>'; }).join("") +
+      '</div><div class="ax">' + BINS.map(function (b) { return '<span>' + b[2] + '</span>'; }).join("") + '</div>';
+  }
+  // B: over time
+  function heat(cells, nowIdx) {
+    var mx = Math.max.apply(null, cells.concat([1]));
+    return '<div class="heat">' + cells.map(function (v, i) { return '<i class="' + (i === nowIdx ? "now" : "") + '" style="--a:' + (v ? (0.12 + v / mx * 0.7).toFixed(2) : 0.04) + '" title="' + v + ' min"></i>'; }).join("") +
+      '</div><div class="ax"><span>7:00</span><span>7:50</span><span>8:40</span></div>';
+  }
+  var wcells = new Array(11).fill(0), ccells = new Array(11).fill(0);
+  W.list.forEach(function (w) { var i = Math.min(10, Math.floor((w.ts - S.sinceTs) / 600)); wcells[i] += w.min; });
+  C.changes.forEach(function (c) { var i = Math.min(10, Math.floor((c.ts - S.sinceTs) / 600)); ccells[i] += Math.max.apply(null, c.readers.map(function (r) { return r.min; }).concat([c.unread.length ? 20 : 0])); });
+  // C: by person
+  function rows(items, unit, note) {
+    var mx = Math.max.apply(null, items.map(function (x) { return x.v; }).concat([1]));
+    return '<div class="rows">' + items.map(function (x) { return '<div class="pr">' + av(x.id) + '<span class="bar"><i style="--pc:' + PC[x.id] + ';width:' + (x.v / mx * 100) + '%"></i></span><span>' + x.v + unit + '</span></div>'; }).join("") + '</div>' + (note ? '<div class="ax"><span>' + note + '</span></div>' : "");
+  }
+  var waitBy = ["edan", "keon", "brendan"].map(function (id) { var p = S.people.filter(function (x) { return x.id === id; })[0]; return { id: id, v: p.waitMin }; });
+  var med = function (a) { a = a.slice().sort(function (x, y) { return x - y; }); var m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+  var readBy = ["edan", "keon", "brendan"].map(function (id) { var r = reads.filter(function (x) { return x.who === id; }).map(function (x) { return x.min; }); return { id: id, v: r.length ? med(r) : 0 }; }).filter(function (x) { return x.v; });
+  // D: range
+  function range(vals, openVals, max) {
+    var s = vals.slice().sort(function (a, b) { return a - b; }), q = function (p) { return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1)))]; };
+    var x = function (v) { return (v / max * 100).toFixed(1) + "%"; };
+    return '<div class="range"><span class="rail"></span><span class="iqr" style="left:' + x(q(.25)) + ';width:calc(' + x(q(.75)) + ' - ' + x(q(.25)) + ')"></span>' +
+      vals.map(function (v) { return '<span class="tk" style="left:' + x(v) + '"></span>'; }).join("") +
+      (openVals || []).map(function (v) { return '<span class="tk open" style="left:' + x(v) + '"></span>'; }).join("") +
+      '<span class="md" style="left:' + x(med(vals)) + '"></span></div><div class="ax"><span>0</span><span>' + Math.round(max / 2) + ' min</span><span>' + max + ' min</span></div>';
+  }
+  var done = W.list.filter(function (w) { return !w.open; }).map(function (w) { return w.min; }), open = W.list.filter(function (w) { return w.open; }).map(function (w) { return w.min; });
+
+  var OPTS = [
+    ["A. Spread", "How long waits lasted, in five steps. The step holding the median is lit. Answers \"are waits usually short, or do some drag on?\"",
+      hist(W.list.map(function (w) { return w.min; }), W.median), hist(reads.map(function (r) { return r.min; }), C.medianRead)],
+    ["B. Over Time", "A strip in the same 10-minute steps as Merges Over Time. Brighter means more minutes spent waiting (or a slower change). Shows when the team got stuck.",
+      heat(wcells, 9), heat(ccells, -1)],
+    ["C. By Person", "One bar per person: total time their agents waited, and how long changes took to reach their agent. Points at who to help.",
+      rows(waitBy, " min"), rows(readBy, " min", "Median minutes to read a change")],
+    ["D. Range", "Every wait as a faint tick on one line, the middle half shaded, the median a white mark. The quietest option.",
+      range(done, open, 25), range(reads.map(function (r) { return r.min; }), [], 15)]
+  ];
+  document.getElementById("opts").innerHTML = OPTS.map(function (o) {
+    return '<section class="opt"><div><h2>' + o[0] + '</h2><p>' + o[1] + '</p></div>' + tile(head.w, o[2]) + tile(head.c, o[3]) + '</section>';
+  }).join("");
+})();
+</script>
+</body>
+</html>

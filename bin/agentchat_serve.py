@@ -42,6 +42,11 @@ POST_KINDS = [(re.compile(r"MERGED:\s*(.*)", re.S), "merged", "Shipped {}"),
 
 # ---------- small helpers ----------
 
+def cap(name):
+    """How a person's name reads on the page: Edan, not edan. Ids stay lowercase."""
+    return name[:1].upper() + name[1:] if name else name
+
+
 def clock(ts):
     d = datetime.fromtimestamp(ts)
     return f"{d.hour % 12 or 12}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'}"
@@ -360,8 +365,8 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                 status = "unread" if p and n in p["notReadBy"] else "stale"
             assumes.append({"fact": fact, "v": v, "current": cur, "status": status})
         unread = [p["id"] for p in posts if n in p["notReadBy"] and p["ts"] >= evs[0]["ts"]]
-        person = {"id": n, "name": n, "initial": n[:1].upper(), "color": i % 3 + 1, "state": state,
-                  "stateText": {"waiting": "Session ended" if summary == "Session ended" else f"Waiting on {n}",
+        person = {"id": n, "name": cap(n), "initial": n[:1].upper(), "color": i % 3 + 1, "state": state,
+                  "stateText": {"waiting": "Session ended" if summary == "Session ended" else f"Waiting on {cap(n)}",
                                 "working": "Working", "failing": "Check failing"}[state],
                   "since": span(now - since), "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
                   "summary": summary, "files": flist, "assumes": assumes, "unread": unread,
@@ -373,7 +378,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
         unread_fact = next((a for a in assumes if a["status"] == "unread"), None)
         if coll:
             person["flag"] = {"kind": "collision",
-                              "text": f"Also editing {coll['path']}, where {coll['collision']}'s agent is working"}
+                              "text": f"Also editing {coll['path']}, where {cap(coll['collision'])}'s agent is working"}
         elif unread_fact:
             person["flag"] = {"kind": "unread",
                               "text": f"Hasn't read {unread_fact['fact']}@{unread_fact['current']}"}
@@ -387,12 +392,12 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             # id from when the wait began, so it stays the same while the agent keeps waiting
             need = {"id": f"wait-{n}-{int(since)}", "kind": "approve" if perm else "blocked", "for": n,
                     "from": n, "age": span(now - ask["ts"]),
-                    "title": f"{n}'s agent needs permission" if perm else f"{n}'s agent is waiting for {n}",
+                    "title": f"{cap(n)}'s agent needs permission" if perm else f"{cap(n)}'s agent is waiting for {cap(n)}",
                     "action": "Approve" if perm else "Answer", "draft": ""}
             if ask.get("text"):
                 need["detail"] = ask["text"]
             if not perm:
-                need["placeholder"] = f"Answer {n}'s agent"
+                need["placeholder"] = f"Answer {cap(n)}'s agent"
             needs.append(need)
 
     # areas
@@ -458,7 +463,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                 "detail": f"The contract is on {cur}." if s["current"] is not None
                           else f"{s['fact']} is no longer in the contract.",
                 "action": "Nudge",
-                "draft": f"{who}'s agent: {files_txt} still assume{'s' if len(s['files']) == 1 else ''} "
+                "draft": f"{cap(who)}'s agent: {files_txt} still assume{'s' if len(s['files']) == 1 else ''} "
                          f"{s['fact']}@{s['v']}." + (f" Move it to {cur}." if s["current"] is not None else "")}
         needs.append(need)
     for i, p in enumerate(posts):
@@ -467,8 +472,8 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
         answered = any(q["who"] == p["askedOf"] for q in posts[:i])  # anything later from them counts
         if not answered:
             needs.append({"id": f"ask-{p['id']}", "kind": "blocked", "for": p["askedOf"], "from": p["who"],
-                          "age": span(now - p["ts"]), "title": f"{p['who']}'s agent asks: {p['text'].split(': ', 1)[-1]}",
-                          "action": "Answer", "draft": "", "placeholder": f"Answer {p['who']}'s agent"})
+                          "age": span(now - p["ts"]), "title": f"{cap(p['who'])}'s agent asks: {p['text'].split(': ', 1)[-1]}",
+                          "action": "Answer", "draft": "", "placeholder": f"Answer {cap(p['who'])}'s agent"})
 
     changes = recent_changes(repo, up, commits, posts, by, names, tests, area_of, now)
     areas_of = lambda fl: [aid for aid, under in tests if any(under(f) for f in fl)]

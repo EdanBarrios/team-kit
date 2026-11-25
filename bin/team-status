@@ -294,7 +294,7 @@ def cmd_notify():
             continue
         seen[nid] = time.time()
         if not first_run:      # starting up shows what's waiting in the status line, not as a burst of alerts
-            notify(f"For {who}: {n.get('action') or 'Human Task'}", n.get("title", ""))
+            notify(f"For {who[:1].upper() + who[1:]}: {n.get('action') or 'Human Task'}", n.get("title", ""))
     # forget tasks that are gone, so a task that comes back alerts again
     seen = {k: v for k, v in seen.items() if k in current}
     try:
