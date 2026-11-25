@@ -530,9 +530,10 @@ def contract_facts(path):
     return facts
 
 
-def commit_log(root):
-    """Commits newest first: {sha, author, email, ts, subject, files, assumed: {fact: version}}."""
-    log = git("-C", root, "log", "--name-only", "--format=%x1e%h%x1f%an%x1f%ae%x1f%ct%x1f%s%x1f%B%x1d")
+def commit_log(root, revs=()):
+    """Commits newest first: {sha, author, email, ts, subject, files, assumed: {fact: version}}.
+    revs: which history to read (default HEAD); several revs read their union."""
+    log = git("-C", root, "log", "--name-only", "--format=%x1e%h%x1f%an%x1f%ae%x1f%ct%x1f%s%x1f%B%x1d", *revs)
     out = []
     for rec in log.split("\x1e")[1:]:
         head, _, names = rec.partition("\x1d")
@@ -548,11 +549,12 @@ def commit_log(root):
     return out
 
 
-def stale_assumptions(root, facts, commits=None):
+def stale_assumptions(root, facts, commits=None, live=None):
     """For each (file, fact), the newest commit touching that file that names the fact decides. If it named
     an older version than CONTRACT.md has now, that file was built on a stale assumption.
     Returns [{sha, author, email, subject, fact, v, current (None if removed), files}]."""
-    live = set(git("-C", root, "ls-files").splitlines())
+    if live is None:
+        live = set(git("-C", root, "ls-files").splitlines())
     seen, stale = set(), []
     for c in commits if commits is not None else commit_log(root):  # newest first
         for fact, v in c["assumed"].items():

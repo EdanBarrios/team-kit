@@ -450,7 +450,9 @@ button { cursor: pointer; }
   var CHECK = { passing: { cls: "pass", icon: "check", word: "Passing" }, failing: { cls: "fail", icon: "x", word: "Failing" }, none: { cls: "none", icon: "dash", word: "No checks" } };
   var KIND = { blocked: { icon: "ask", word: "Question" }, stale: { icon: "stale", word: "Stale" }, approve: { icon: "ship", word: "Ship" } };
   var ACT = { Answer: "reply", Nudge: "nudge", Approve: "check" };
-  function chip(p) { var s = STATE[p.state]; return '<span class="chip ' + s.cls + '">' + icon(s.icon) + esc(p.stateText) + '</span>'; }
+  function chip(p) {
+    if (p.stateText === "Session ended") return '<span class="chip soft">' + icon("dash") + 'Offline</span>';   // not waiting on anyone
+    var s = STATE[p.state] || STATE.working; return '<span class="chip ' + s.cls + '">' + icon(s.icon) + esc(p.stateText) + '</span>'; }
   function receipts(readBy, notReadBy) {
     return '<span class="receipts" aria-label="Read by ' + esc(list(readBy)) + (notReadBy.length ? ", not yet by " + esc(list(notReadBy)) : "") + '">' +
       readBy.map(function (id) { return '<span class="receipt">' + av(id, "sm") + '<span class="mk">' + icon("check") + '</span></span>'; }).join("") +

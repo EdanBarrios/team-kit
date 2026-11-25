@@ -218,6 +218,40 @@ def person_state(evs):
     return "working", since, s, None
 
 
+FETCH = False          # serve turns this on; local_team() (the status line's snapshot) never touches the network
+_last_fetch = {}
+
+
+def upstream(repo):
+    """The upstream branch of the clone (e.g. origin/main), fetched at most every 30s when serving."""
+    try:
+        up = AC.git("-C", repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").strip()
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    if FETCH and time.time() - _last_fetch.get(str(repo), 0) > 30:
+        _last_fetch[str(repo)] = time.time()
+        remote = up.split("/", 1)[0]
+        try:
+            subprocess.run(["git", "-C", str(repo), "fetch", "-q", remote], capture_output=True, timeout=10)
+        except (subprocess.SubprocessError, OSError):
+            pass
+    return up
+
+
+def facts_from_text(text, ac):
+    facts = {}
+    for line in text.splitlines():
+        if re.match(r"#{1,6}\s", line):
+            for name, v in ac.FACT.findall(line):
+                facts[name] = max(int(v), facts.get(name, 0))
+    return facts
+
+
+def contract_text_facts(text, ac):
+    """A rough 'how far along' score for a CONTRACT.md: the sum of its fact versions."""
+    return sum(facts_from_text(text or "", ac).values())
+
+
 def build_state(events, deliveries, repo, messages, now=None, name="", env=None):
     """The TEAM object. events/deliveries: lists of dicts from the spool. repo: project root or None.
     messages: [(slack message, line as agents saw it)], newest first."""
@@ -245,10 +279,23 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None)
         if cf.exists():
             contract_text = cf.read_text(errors="replace")
         try:
-            commits = AC.commit_log(repo)
+            # Judge staleness on the team's history, not only this clone's: read the union of HEAD and the
+            # upstream branch, and the upstream CONTRACT.md when there is one. (serve fetches it every 30s.)
+            up = upstream(repo)
+            revs = ("HEAD", up) if up else ()
+            commits = AC.commit_log(repo, revs)
+            live = set(AC.git("-C", repo, "ls-files").splitlines())
+            if up:
+                live |= set(AC.git("-C", repo, "ls-tree", "-r", "--name-only", up).splitlines())
+                try:
+                    shared = AC.git("-C", repo, "show", f"{up}:CONTRACT.md")
+                    if contract_text_facts(shared, AC) >= contract_text_facts(contract_text, AC):
+                        contract_text = shared
+                except subprocess.CalledProcessError:
+                    pass
             if contract_text:
-                facts = AC.contract_facts(cf)
-                stale = AC.stale_assumptions(repo, facts, commits)
+                facts = facts_from_text(contract_text, AC)
+                stale = AC.stale_assumptions(repo, facts, commits, live=live)
         except (subprocess.CalledProcessError, OSError) as e:
             warnings.append(f"git: {str(e)[:120]}")
 
@@ -619,8 +666,8 @@ def handler(live, port):
 
 
 def run(ac, argv):
-    global AC
-    AC = ac
+    global AC, FETCH
+    AC, FETCH = ac, True
     port, repo, states = 8766, None, []
     args = list(argv)
     while args:
