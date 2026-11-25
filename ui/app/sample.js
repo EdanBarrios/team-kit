@@ -4,6 +4,8 @@ window.TEAM = {
   project: "Fork Swarm",
   event: "Archil Hackathon",
   now: "8:42 PM",
+  me: "edan",          // whose page this is: their Human Tasks come first
+  branch: { name: "main", state: "passing", checked: "2 min ago", sha: "4f2a9c1" },
   timeLeft: { h: 1, m: 18 },
   freeze: { at: "9:10 PM", inMin: 28 },
 
@@ -16,7 +18,7 @@ window.TEAM = {
       unread: [], usage: { fiveHour: 58, sevenDay: 31 } },
     { id: "keon", name: "Keon", initial: "K", color: 3, state: "working", stateText: "Working", since: "22 min", turns: 33,
       summary: "Building pause and resume in the sandbox pool. Asked Edan which checkpoint fork() should take",
-      flag: { kind: "collision", text: "edan's agent is also editing src/sandbox/pool.py" },
+      flag: { kind: "collision", text: "Edan's agent is also editing src/sandbox/pool.py" },
       files: [{ path: "src/sandbox/pool.py", collision: "edan" }, { path: "src/sandbox/checkpoint.py" }],
       assumes: [{ fact: "sandbox.fork", v: 3, current: 3, status: "current" }, { fact: "results.score", v: 2, current: 2, status: "current" }],
       unread: [], usage: { fiveHour: 91, resetsAt: "9:00 PM", sevenDay: 64 } },
@@ -51,16 +53,19 @@ window.TEAM = {
   // what needs a person; each action posts to the team channel, where agents read it mid-turn
   needs: [
     { id: "n1", kind: "blocked", for: "edan", from: "keon", age: "11 min",
-      title: "keon's agent asks: which checkpoint should fork() take for a past step?",
+      title: "Keon's agent asks: which checkpoint should fork() take for a past step?",
       action: "Answer", draft: "", placeholder: "Answer Keon's agent" },
     { id: "n2", kind: "stale", for: "edan", from: "edan", age: "6 min",
       title: "src/orchestrator/runner.py still assumes sandbox.fork@2",
       detail: "The contract is on @3: fork() takes checkpoint = current or previous.",
-      action: "Nudge", draft: "edan's agent: runner.py still assumes sandbox.fork@2. Move it to @3 (checkpoint = current or previous)." },
-    { id: "n3", kind: "approve", for: "edan", from: "edan", age: "4 min",
-      title: "edan's agent wants an OK to ship",
-      detail: "orchestrator: run each agent step in its own forked sandbox",
-      action: "Approve", draft: "OK to ship: run each agent step in its own forked sandbox." },
+      action: "Remind", draft: "Edan's agent: runner.py still assumes sandbox.fork@2. Move it to @3 (checkpoint = current or previous)." },
+    { id: "n3", kind: "approve", for: "edan", from: "edan", age: "4 min", where: "terminal",
+      title: "Edan's agent needs permission",
+      detail: "Claude needs your permission to use Bash: git push origin main",
+      action: "Approve" },
+    { id: "n4", kind: "blocked", for: "keon", from: "brendan", age: "2 min",
+      title: "Brendan's agent asks: does /api/tree page its results?",
+      action: "Answer", draft: "", placeholder: "Answer Brendan's agent" },
   ],
 
   // the contract: every change to a fact, newest first, and the facts as they stand now

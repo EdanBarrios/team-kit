@@ -68,4 +68,10 @@ PATH="$T/bin:$PATH" CMUX_SURFACE_ID=s1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=edan py
 for i in $(seq 1 30); do [ -s "$T/cmux.args" ] && break; sleep 0.1; done
 [[ $(cat "$T/cmux.args" 2>/dev/null) == "notify|--title|For Edan: Human Task|--subtitle|team-kit|--body|in cmux|" ]] || fail "cmux notify: $(cat "$T/cmux.args" 2>/dev/null)"; pass
 
+# the team's branch failing ./check, and your own commits sitting unpushed
+python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt']=time.time(); t['needs']=[]; t['branch']={'name':'main','state':'failing','since':'8:31 PM','by':'Keon'}; [x.update(flag={'kind':'unpushed','text':'3 commits not pushed for 40 min'}) for x in t['people'] if x['id']=='brendan']; json.dump(t,open(p,'w'))"
+[[ $(line edan) == *"main broken since 8:31 PM, Keon's merge"* ]] || fail "branch broken shows: $(line edan)"; pass
+[[ $(line brendan) == *"3 commits not pushed for 40 min"* ]] || fail "your unpushed commits show: $(line brendan)"; pass
+[[ $(line edan) != *"not pushed"* ]] || fail "someone else's unpushed commits stay off your line"; pass
+
 echo "team-status: $n checks passed"

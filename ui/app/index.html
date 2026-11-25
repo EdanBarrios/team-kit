@@ -79,6 +79,33 @@ button { cursor: pointer; }
   background: rgba(255,255,255,.1); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .freeze .i { width: 15px; height: 15px; color: var(--halo); }
 
+.src { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.08);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); color: var(--ink-3); white-space: nowrap; }
+.src.off { background: rgba(221,143,145,.15); box-shadow: inset 0 0 0 1px rgba(221,143,145,.32); color: #f3d3d3; }
+.br { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 9px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  white-space: nowrap; background: rgba(255,255,255,.08); color: var(--ink-2); }
+.br .i { width: 15px; height: 15px; color: var(--ink-3); }
+.br.pass .i { color: var(--pass); }
+.br.fail { background: rgba(221,143,145,.16); box-shadow: inset 0 0 0 1px rgba(221,143,145,.35); color: #f3d3d3; }
+.br.fail .i { color: var(--fail); }
+.help { width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(255,255,255,.08); color: var(--ink-2); }
+.help:hover { background: rgba(255,255,255,.16); color: #fff; }
+.term { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); white-space: nowrap; cursor: help; }
+.term .i { width: 16px; height: 16px; }
+.needs-sub { font-size: 12.5px; font-weight: 600; color: var(--ink-3); margin: 12px 0 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+.person .flag.unpushed .i { color: var(--clash); }
+.guide { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(4,10,18,.5); padding: 20px; }
+.guide[hidden] { display: none; }
+.guide .box { width: min(620px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 22px 24px 20px; border-radius: 22px;
+  background: linear-gradient(180deg, #4b5862, #3d454c); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+.guide h2 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+.guide .lede { color: var(--ink-2); margin-bottom: 14px; }
+.guide dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px 16px; margin: 0 0 18px; font-size: 13.5px; line-height: 1.45; }
+.guide dt { font-weight: 600; }
+.guide dd { margin: 0; color: var(--ink-2); }
+.guide code { font: inherit; font-weight: 600; color: #fff; }
+.guide .row { display: flex; justify-content: flex-end; }
+
 /* body */
 .view { min-height: 0; }
 .live { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); gap: 18px; height: 100%; }
@@ -188,10 +215,12 @@ button { cursor: pointer; }
 .area .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .area h3 { font-size: 15px; font-weight: 600; }
 .area .path { font-size: 12px; color: var(--ink-3); }
+.area .when { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.area .when.merged { color: #d5ecdc; }
 .area .foot { margin-top: 8px; min-height: 26px; }
 .area .who { display: flex; gap: 4px; }
 .area .empty { font-size: 12.5px; color: var(--ink-3); }
-.notes { grid-area: 1 / 2 / 4 / 3; z-index: 2; display: flex; flex-direction: column; justify-content: center; gap: 10px;
+.notes { grid-area: 1 / 2 / 3 / 3; z-index: 2; display: flex; flex-direction: column; justify-content: center; gap: 10px;
   padding: 0 8px; min-height: 0; overflow: hidden; }
 .wl { position: absolute; z-index: 2; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
@@ -423,13 +452,13 @@ button { cursor: pointer; }
 <div class="stage">
   <main class="panel" id="panel">
     <header class="top">
-      <div class="brand"><h1 id="project"></h1><span id="event"></span></div>
+      <div class="brand"><h1 id="project"></h1><span id="event"></span><span id="source" hidden></span></div>
       <nav class="tabs" aria-label="Views">
         <a href="#live" data-tab="live">Live</a>
         <a href="#contract" data-tab="contract">Contract</a>
         <a href="#stats" data-tab="stats">Stats</a>
       </nav>
-      <div class="clockline" id="clockline"></div>
+      <div class="clockline"><div class="clockline" id="clockline"></div><button type="button" class="help" id="help" aria-label="How to read this page" title="How to read this page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5M12 16.5v.01"/></svg></button></div>
     </header>
 
     <div class="view" data-view="live">
@@ -500,6 +529,18 @@ button { cursor: pointer; }
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <div class="tip" id="tip" role="tooltip" hidden></div>
+<div class="guide" id="guide" role="dialog" aria-modal="true" aria-labelledby="guide-h" hidden><div class="box">
+  <h2 id="guide-h">How to Read This</h2>
+  <p class="lede">Everything here comes from your agents' hooks, git and CONTRACT.md. Nobody types status.</p>
+  <dl>
+    <dt>Team Status</dt><dd>What each agent is doing and for how long. The gauge is its share of the 5-hour Claude limit.</dd>
+    <dt>Human Tasks</dt><dd>What only a person can unblock. Yours first. <b>In terminal</b> means the agent is waiting in that person's Claude Code window, so answer it there.</dd>
+    <dt>Codebase Map</dt><dd>The repo's areas and the agreements between them from CONTRACT.md. <code>sandbox.fork@3</code> is version 3 of that agreement; arrows point from the area that provides it to the one using it. Dashed orange: a file was built on an older version. A glowing dot: a change not every agent has read.</dd>
+    <dt>Recent Changes</dt><dd>Merges, blocked agents, contract changes, and commits the gate held. The gate holds a commit until the agent has read the team's latest messages.</dd>
+    <dt>Top right</dt><dd>Whether <code>./check</code> passes on the team's branch (checked after every merge), the freeze, and time left.</dd>
+  </dl>
+  <div class="row"><button type="button" class="act" id="guide-ok">Got It</button></div>
+</div></div>
 
 <script src="sample.js"></script>
 <script src="feed.js"></script>
@@ -530,6 +571,8 @@ button { cursor: pointer; }
     nudge: '<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',
     light: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>',
     file: '<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>',
+    term: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 14.5H16"/>',
+    help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5M12 16.5v.01"/>',
     gauge: '<path d="M4.5 17a8 8 0 1 1 15 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/>'
   };
   function icon(n) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
@@ -546,7 +589,7 @@ button { cursor: pointer; }
   var STATE = { waiting: { cls: "need", icon: "human" }, working: { cls: "work", icon: "work" }, failing: { cls: "fail", icon: "x" } };
   var CHECK = { passing: { cls: "pass", icon: "check", word: "Passing" }, failing: { cls: "fail", icon: "x", word: "Failing" }, none: { cls: "none", icon: "dash", word: "No checks" } };
   var KIND = { blocked: { icon: "ask", word: "Question" }, stale: { icon: "stale", word: "Stale" }, approve: { icon: "ship", word: "Ship" } };
-  var ACT = { Answer: "reply", Nudge: "nudge", Approve: "check" };
+  var ACT = { Answer: "reply", Remind: "nudge", Approve: "check" };
   function lvl(pct) { return pct >= 85 ? "hot" : pct >= 60 ? "warm" : ""; }
   function resetTime(r) { if (r == null) return ""; if (typeof r === "number") { var d = new Date(r * 1000); return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); } return String(r); }
   function useTag(p) { var u = p.usage; if (!u || u.fiveHour == null) return "";
@@ -561,15 +604,26 @@ button { cursor: pointer; }
   }
 
   // ---- header ----
+  var offlineSince = null;
+  window.addEventListener("team:offline", function () { if (!offlineSince) { offlineSince = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); renderHeader(); } });
+  window.addEventListener("team:update", function () { offlineSince = null; });
   function renderHeader() {
     $("#project").textContent = title(T.project || "");
     $("#event").textContent = title(T.event || "");
     document.title = title(T.project || "team-kit") + ", live";
-    var fz = T.freeze, tl = T.timeLeft;
-    $("#clockline").innerHTML =
+    var fz = T.freeze, tl = T.timeLeft, br = T.branch;
+    var src = $("#source");
+    if (T.source !== "live") { src.className = "src"; src.textContent = "Sample data"; src.title = "Not a real team: run agentchat serve in your project to see yours"; src.hidden = false; }
+    else if (offlineSince) { src.className = "src off"; src.textContent = "Disconnected since " + offlineSince; src.title = "agentchat serve stopped answering; this is the last state it sent"; src.hidden = false; }
+    else src.hidden = true;
+    var brHtml = !br ? "" : br.state === "failing"
+      ? '<span class="br fail" data-tip="' + esc("<b>./check fails on " + br.name + "</b>" + (br.subject ? "<br>Broke at: " + br.subject : "") + (br.tail ? "<br><br>" + br.tail.join("<br>") : "")) + '">' + icon("x") + esc(br.name) + ' broken since ' + esc(br.since || "?") + (br.by ? ', ' + esc(br.by) : "") + '</span>'
+      : br.state === "running" ? '<span class="br" data-tip="Running ./check on a clean copy of ' + esc(br.name) + '">' + icon("work") + 'Checking ' + esc(br.name) + '</span>'
+      : '<span class="br pass" data-tip="./check passed on ' + esc(br.name) + ' ' + esc(br.checked || "") + '">' + icon("check") + esc(br.name) + '</span>';
+    $("#clockline").innerHTML = brHtml +
       (fz && fz.inMin > 0 ? '<span class="freeze" title="Code freeze at ' + esc(fz.at) + '">' + icon("snow") + 'Freeze in ' + fz.inMin + ' min</span>' : "") +
       '<div class="left">' + (tl ? '<b><strong>' + tl.h + 'h ' + tl.m + 'm</strong> left</b>' : '<b><strong>' + esc(T.now || "") + '</strong></b>') +
-      '<span>' + (tl ? 'It’s ' + esc(T.now) : T.source === "live" ? "Live" : "") + '</span></div>';
+      '<span>' + (tl ? 'It’s ' + esc(T.now) : T.source === "live" && !offlineSince ? "Live" : "") + '</span></div>';
   }
 
   // ---- where everyone is ----
@@ -577,7 +631,7 @@ button { cursor: pointer; }
     if (!T.people.length) { $("#people").innerHTML = '<p class="empty-state">No agents yet. Each teammate shows up here when their Claude Code session starts in this repo.</p>'; return; }
     $("#people").innerHTML = T.people.map(function (p) {
       var unread = p.unread.length ? '<span class="unread chip soft">' + p.unread.length + ' unread</span>' : "";
-      var flag = p.flag ? '<p class="flag ' + p.flag.kind + '">' + icon(p.flag.kind === "unread" ? "eyeoff" : p.flag.kind === "usage" ? "gauge" : "warn") + '<span>' + esc(p.flag.text) + '</span></p>' : "";
+      var flag = p.flag ? '<p class="flag ' + p.flag.kind + '">' + icon(p.flag.kind === "unread" ? "eyeoff" : p.flag.kind === "usage" ? "gauge" : p.flag.kind === "unpushed" ? "ship" : "warn") + '<span>' + esc(p.flag.text) + '</span></p>' : "";
       return '<button type="button" class="person" data-person="' + p.id + '" aria-expanded="false" aria-controls="drawer">' + av(p.id, "xl") +
         '<span><span class="nm"><b>' + esc(p.name) + '</b>' + chip(p) + '</span>' +
         '<p class="sum">' + esc(p.summary) + '</p>' + flag + '</span>' +
@@ -587,19 +641,25 @@ button { cursor: pointer; }
 
   // ---- needs a human ----
   var doneNeeds = {};
+  function cap(n) { n = String(n || ""); return n.charAt(0).toUpperCase() + n.slice(1); }
+  function me() { return T.me || (T.people[0] && T.people[0].id) || ""; }
+  function needRow(n) {
+    var k = KIND[n.kind], d = doneNeeds[n.id], term = n.where === "terminal";
+    var right = d ? '<span class="done">' + icon("check") + d + '</span>'
+      : term ? '<span class="term" title="A message from here can’t answer it: it’s waiting in ' + esc(cap(n.for)) + '’s terminal">' + icon("term") + 'In terminal</span>'
+      : '<button type="button" class="act" data-act="' + n.id + '" aria-expanded="false">' + icon(ACT[n.action]) + esc(n.action) + '</button>';
+    return '<div class="ask' + (d ? " is-done" : "") + '" id="need-' + n.id + '"><div class="ask-row">' +
+      '<span class="kind ' + (d ? "" : n.kind) + '" title="' + k.word + '">' + icon(d ? "check" : k.icon) + '</span>' +
+      '<div><h3>' + esc(n.title) + '</h3>' + (n.detail ? '<p>' + esc(n.detail) + '</p>' : "") +
+      '<div class="age">' + av(n.for, "sm") + 'For ' + esc(cap(n.for)) + ', ' + esc(n.age) + (/^\d/.test(n.age) ? ' ago' : '') + '</div></div>' + right + '</div></div>';
+  }
   function renderNeeds() {
-    var open = T.needs.filter(function (n) { return !doneNeeds[n.id]; }).length;
+    var mine = T.needs.filter(function (n) { return n.for === me(); }), theirs = T.needs.filter(function (n) { return n.for !== me(); });
+    var open = mine.filter(function (n) { return !doneNeeds[n.id]; }).length;
     $("#needcount").textContent = open; $("#needcount").hidden = !open;
     if (!T.needs.length) { $("#needs").innerHTML = '<p class="empty-state">Nothing is waiting on a person. Questions, approvals and stale assumptions land here.</p>'; return; }
-    $("#needs").innerHTML = T.needs.map(function (n) {
-      var k = KIND[n.kind], d = doneNeeds[n.id];
-      var right = d ? '<span class="done">' + icon("check") + d + '</span>'
-        : '<button type="button" class="act" data-act="' + n.id + '" aria-expanded="false">' + icon(ACT[n.action]) + esc(n.action) + '</button>';
-      return '<div class="ask' + (d ? " is-done" : "") + '" id="need-' + n.id + '"><div class="ask-row">' +
-        '<span class="kind ' + (d ? "" : n.kind) + '" title="' + k.word + '">' + icon(d ? "check" : k.icon) + '</span>' +
-        '<div><h3>' + esc(n.title) + '</h3>' + (n.detail ? '<p>' + esc(n.detail) + '</p>' : "") +
-        '<div class="age">' + av(n.for, "sm") + 'For ' + esc(n.for) + ', ' + esc(n.age) + '</div></div>' + right + '</div></div>';
-    }).join("");
+    $("#needs").innerHTML = (mine.length ? mine.map(needRow).join("") : '<p class="empty-state">Nothing waiting on you.</p>') +
+      (theirs.length ? '<h3 class="needs-sub">Waiting on Teammates</h3>' + theirs.map(needRow).join("") : "");
   }
   function composer(id, draft, placeholder, label) {
     return '<div class="composer"><label class="vh" for="c-' + id + '">' + esc(label) + '</label>' +
@@ -622,10 +682,10 @@ button { cursor: pointer; }
     } else if (b.dataset.post) {
       var need = T.needs.filter(function (x) { return x.id === b.dataset.post; })[0];
       var text = $("#c-" + need.id).value.trim(); if (!text) { $("#c-" + need.id).focus(); return; }
-      post("edan", text);
-      doneNeeds[need.id] = need.action === "Approve" ? "Approved" : need.action === "Nudge" ? "Nudged" : "Answered";
+      post(me(), text);
+      doneNeeds[need.id] = need.action === "Remind" ? "Reminded" : "Answered";
       renderNeeds();
-      toast("Posted to the team channel. " + (need.from === "edan" ? "edan's" : need.from + "'s") + " agent sees it on its next step.");
+      toast("Posted. " + cap(need.from) + "’s agent sees it on its next step.");
     }
   });
 
@@ -678,16 +738,17 @@ button { cursor: pointer; }
     el.type = "button"; el.className = "area slot-" + i + (a.fresh ? " fresh" : "") + (a.collision ? " collide" : "");
     el.dataset.area = a.id; el.setAttribute("aria-expanded", "false"); el.setAttribute("aria-controls", "drawer");
     var foot = a.agents.length ? '<span class="who">' + a.agents.map(function (id) { return av(id, "sm"); }).join("") + '</span>' : '<span class="empty">No agent here</span>';
-    if (a.collision) foot += '<span class="tag clash">' + icon("warn") + 'Collision</span>';
+    foot += a.collision ? '<span class="tag clash">' + icon("warn") + 'Collision</span>'
+      : a.lastPush ? '<span class="when' + (a.fresh ? " merged" : "") + '">' + (a.fresh ? "Merged " : "Pushed ") + esc(a.lastPush) + '</span>' : "";
     el.innerHTML = '<span class="row"><h3>' + esc(title(a.id)) + '</h3><span class="tag ' + c.cls + '">' + icon(c.icon) + c.word + '</span></span>' +
-      '<span class="row"><span class="path">' + esc(a.path) + '</span><span class="path' + (a.fresh ? ' merged' : '') + '">' + (a.fresh ? 'Merged ' : '') + esc(a.lastPush) + '</span></span>' +
+      '<span class="row"><span class="path">' + esc(a.path) + '</span></span>' +
       '<span class="row foot">' + foot + '</span>';
     map.appendChild(el);
   });
   $("#legend").innerHTML =
     '<span><svg width="22" height="8" aria-hidden="true"><path d="M1 4h20" stroke="rgba(255,255,255,.75)" stroke-width="2"/></svg>Interface</span>' +
     '<span><svg width="22" height="8" aria-hidden="true"><path d="M1 4h20" stroke="#e8b187" stroke-width="2" stroke-dasharray="5 4"/></svg>Stale</span>' +
-    '<span><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="4.5" fill="#abd8f3" opacity=".45"/><circle cx="7" cy="5" r="2.4" fill="#fff"/></svg>Message in flight</span>';
+    '<span><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="4.5" fill="#abd8f3" opacity=".45"/><circle cx="7" cy="5" r="2.4" fill="#fff"/></svg>Not read by all</span>';
   // only interfaces whose two ends are areas on the map get a path
   drawn = T.edges.filter(function (e) { return A[e.from] && A[e.to] && e.from !== e.to; });
   labels = drawn.map(function (e) {
@@ -702,7 +763,7 @@ button { cursor: pointer; }
   T.edges.forEach(function (e) {
     if (!e.inFlight) return;
     var nr = e.notReadBy || [];
-    notes.insertAdjacentHTML("beforeend", '<div class="note flight" role="note"><div class="k">' + esc(e.fact) + '@' + e.version + ' in flight</div>' +
+    notes.insertAdjacentHTML("beforeend", '<div class="note flight" role="note"><div class="k">' + esc(e.fact) + '@' + e.version + ' is new</div>' +
       '<div style="margin:5px 0 4px">' + receipts(e.readBy || [], nr) + '</div>' + (nr.length ? '<strong>' + esc(list(nr)) + '</strong> hasn’t seen it.' : "Everyone has seen it.") + '</div>');
   });
   map.appendChild(notes);
@@ -846,7 +907,7 @@ button { cursor: pointer; }
       $("#c-d-" + p.id).focus(); return; }
     var pb = e.target.closest("[data-post^='d-']");
     if (pb) { var pid = pb.dataset.post.slice(2), t = $("#c-d-" + pid).value.trim(); if (!t) return;
-      post("edan", "@" + pid + "'s agent: " + t); toast("Posted to the team channel. " + pid + "’s agent sees it on its next step."); closeDrawer(); return; }
+      post(me(), "@" + pid + "'s agent: " + t); toast("Posted. " + cap(pid) + "’s agent sees it on its next step."); closeDrawer(); return; }
     if (e.target.closest("#drawer [data-cancel]")) { var s = $("#dsend"), id2 = opener && opener.dataset.person;
       s.innerHTML = '<button type="button" class="act" data-msg="' + id2 + '">' + icon("send") + 'Message ' + esc(id2) + '’s agent</button>'; }
   });
@@ -871,7 +932,7 @@ button { cursor: pointer; }
         return '<tr><td class="f">' + esc(e.fact) + '</td><td>@' + e.version + '</td><td>' + (e.stale ? '<span class="tag clash">' + icon("stale") + 'Stale</span>' : (e.notReadBy || []).length ? '<span class="tag none">' + icon("eyeoff") + (e.notReadBy.length) + ' unread</span>' : '<span class="tag pass">' + icon("check") + 'Current</span>') + '</td></tr>'; }).join("") + '</tbody>';
       return;
     }
-    $("#rail-aside").textContent = C.changes.length + " since " + C.since;
+    $("#rail-aside").textContent = C.changes.length + " changes since " + C.since;
     $("#changes").innerHTML = C.changes.map(function (c) {
       var dot = c.behind.length ? "behind" : c.unread.length ? "hot" : "";
       return '<li><button type="button" class="chg" data-change="' + c.id + '" aria-current="' + (c.id === selChange) + '">' +
@@ -885,11 +946,11 @@ button { cursor: pointer; }
     var reads = c.read.filter(function (r) { return r.via !== "author"; }).map(function (r) {
       return '<div class="row2">' + av(r.who, "sm") + '<span>' + esc(r.who) + '’s agent<small>Read it at ' + esc(r.at) + ', ' + esc(VIA[r.via] || r.via) + '</small></span><span class="tag pass">' + icon("check") + 'Read</span></div>';
     }).join("") + c.unread.map(function (w) {
-      return '<div class="row2">' + av(w, "sm") + '<span>' + esc(w) + '’s agent<small>Hasn’t read it yet</small></span><button type="button" class="act" data-nudge-read="' + w + '">' + icon("nudge") + 'Nudge</button></div>';
+      return '<div class="row2">' + av(w, "sm") + '<span>' + esc(w) + '’s agent<small>Hasn’t read it yet</small></span><button type="button" class="act" data-nudge-read="' + w + '">' + icon("nudge") + 'Remind</button></div>';
     }).join("");
     if (!reads) reads = '<p class="ok" style="color:var(--ink-3)">Written by everyone together</p>';
     var behind = c.behind.length ? c.behind.map(function (b) {
-      return '<div class="row2">' + av(b.who, "sm") + '<span>' + esc(b.file) + '<small>' + esc(b.who) + '’s agent built it on @' + b.assumes + '</small></span><button type="button" class="act" data-nudge-file="' + esc(b.file) + '" data-who="' + b.who + '">' + icon("nudge") + 'Nudge</button></div>';
+      return '<div class="row2">' + av(b.who, "sm") + '<span>' + esc(b.file) + '<small>' + esc(b.who) + '’s agent built it on @' + b.assumes + '</small></span><button type="button" class="act" data-nudge-file="' + esc(b.file) + '" data-who="' + b.who + '">' + icon("nudge") + 'Remind</button></div>';
     }).join("") : '<p class="ok">' + icon("check") + (c.fact === "contract" ? "Nothing to catch up on" : "Every file that uses it is on @" + c.to) + '</p>';
     $("#change").innerHTML = '<div class="head"><div><h2>' + title + '</h2><div class="meta">' + (c.who === "all" ? "" : av(c.who, "sm")) + esc(whoName(c.who)) + ', ' + esc(c.time) + '</div></div>' + changeState(c) + '</div>' +
       (c.why ? '<p class="why">' + esc(c.why) + '</p>' : "") + diff +
@@ -907,12 +968,12 @@ button { cursor: pointer; }
     if (ch) { selChange = ch.dataset.change; renderContract(); var again = document.querySelector('[data-change="' + selChange + '"]'); if (again) again.focus(); return; }
     var nr = e.target.closest("[data-nudge-read]");
     if (nr) { var c = C.changes.filter(function (x) { return x.id === selChange; })[0];
-      post("edan", "@" + nr.dataset.nudgeRead + "'s agent: read " + c.fact + "@" + c.to + " before your next commit: " + c.after);
-      nr.outerHTML = '<span class="done">' + icon("check") + 'Nudged</span>'; toast("Posted to the team channel."); return; }
+      post(me(), "@" + nr.dataset.nudgeRead + "'s agent: read " + c.fact + "@" + c.to + " before your next commit: " + c.after);
+      nr.outerHTML = '<span class="done">' + icon("check") + 'Reminded</span>'; toast("Posted. Their agent sees it on its next step."); return; }
     var nf = e.target.closest("[data-nudge-file]");
     if (nf) { var c2 = C.changes.filter(function (x) { return x.id === selChange; })[0];
-      post("edan", "@" + nf.dataset.who + "'s agent: " + nf.dataset.nudgeFile + " still assumes " + c2.fact + "@" + c2.from + ". Move it to @" + c2.to + ".");
-      nf.outerHTML = '<span class="done">' + icon("check") + 'Nudged</span>'; toast("Posted to the team channel."); }
+      post(me(), "@" + nf.dataset.who + "'s agent: " + nf.dataset.nudgeFile + " still assumes " + c2.fact + "@" + c2.from + ". Move it to @" + c2.to + ".");
+      nf.outerHTML = '<span class="done">' + icon("check") + 'Reminded</span>'; toast("Posted. Their agent sees it on its next step."); }
   });
 
   // ---- toast ----
@@ -1051,7 +1112,7 @@ button { cursor: pointer; }
       '<div class="xaxis">' + B.map(function (b, i) { return '<span>' + (i % every ? "" : esc(b.t.replace(" PM", "").replace(" AM", ""))) + '</span>'; }).join("") + '</div>';
     // by person
     $("#st-people-aside").textContent = "Checks are ./check runs";
-    $("#st-people").innerHTML = '<thead><tr><th>Person</th><th>Merges</th><th>Turns</th><th>Checks</th><th>Waited</th></tr></thead><tbody>' +
+    $("#st-people").innerHTML = '<thead><tr><th>Person</th><th>Merges</th><th>Turns</th><th>Checks</th><th>Agent Waits</th></tr></thead><tbody>' +
       S.people.map(function (p) { var c = p.checks, runs = c.pass + c.fail;
         return '<tr><td><span class="who">' + av(p.id, "sm") + esc(p.id) + '</span></td><td>' + p.merges + '</td><td>' + p.turns + '</td>' +
           '<td' + (c.fail ? ' class="bad"' : "") + ' title="' + c.pass + " passed, " + c.fail + ' failed">' + (runs ? c.pass + "/" + runs : "–") + '</td>' +
@@ -1099,7 +1160,7 @@ button { cursor: pointer; }
   // ---- capitals: names read Edan, not edan, wherever they appear (agents write them lowercase). Ids, file
   // paths, facts and drafts being typed keep their case. Titles read in title case: Archil Hackathon. ----
   var SMALL = { a: 1, an: 1, and: 1, at: 1, "for": 1, of: 1, on: 1, or: 1, the: 1, to: 1, "in": 1, by: 1, with: 1 };
-  function title(t) { return String(t).replace(/[A-Za-z][\w']*/g, function (w, i) { return i && SMALL[w.toLowerCase()] ? w : w.charAt(0).toUpperCase() + w.slice(1); }); }
+  function title(t) { return String(t).replace(/[A-Za-z][\w'-]*/g, function (w, i) { return i && SMALL[w.toLowerCase()] ? w : w.charAt(0).toUpperCase() + w.slice(1); }); }
   function nameRx() {
     var ids = {};
     T.people.forEach(function (p) { ids[p.id] = 1; });
@@ -1124,6 +1185,14 @@ button { cursor: pointer; }
     capObs.takeRecords(); capping = false;
   });
   [$("#panel"), $("#tip"), $("#toast")].forEach(function (el) { capObs.observe(el, { childList: true, subtree: true, characterData: true }); });
+
+  // ---- the one-time guide; the ? in the header opens it again ----
+  function guide(open) { $("#guide").hidden = !open; if (open) $("#guide-ok").focus(); else try { localStorage.setItem("teamkit-guide-seen", "1"); } catch (e) {} }
+  $("#help").addEventListener("click", function () { guide(true); });
+  $("#guide-ok").addEventListener("click", function () { guide(false); $("#help").focus(); });
+  $("#guide").addEventListener("click", function (e) { if (e.target.id === "guide") guide(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("#guide").hidden) guide(false); });
+  try { if (!localStorage.getItem("teamkit-guide-seen")) guide(true); } catch (e) {}
 
   function renderAll() { index(); C = T.contract; if (C && C.changes && !C.changes.some(function (x) { return x.id === selChange; })) selChange = C.changes[0] && C.changes[0].id;
     renderHeader(); renderPeople(); renderNeeds(); renderFeed(); renderContract(); renderStats(); buildMap(); }

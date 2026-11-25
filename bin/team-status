@@ -120,6 +120,12 @@ def team_row(team, age):
         more = f" +{len(mine) - 1}" if len(mine) > 1 else ""
         parts.append(f"{YEL}{BOLD}⚑ {len(mine)} for you{R}{YEL}: {first}{more}{R}")
 
+    # the team's branch failing ./check outranks everything but your own tasks
+    br = team.get("branch") or {}
+    if br.get("state") == "failing":
+        by = f", {br['by']}'s merge" if br.get("by") else ""
+        parts.append(f"{RED}{BOLD}{br.get('name', 'main')} broken{R}{RED} since {br.get('since', '?')}{by}{R}")
+
     # a collision you're in outranks news about other people
     for a in team.get("areas") or []:
         if a.get("collision") and (not who or who in [x.lower() for x in a.get("agents") or []]):
@@ -129,6 +135,8 @@ def team_row(team, age):
         if p.get("id", "").lower() == who:
             if p.get("unread"):
                 parts.append(f"{CYN}{len(p['unread'])} unread for you{R}")
+            if (p.get("flag") or {}).get("kind") == "unpushed":
+                parts.append(f"{ORG}{p['flag']['text'][:1].lower() + p['flag']['text'][1:]}{R}")
             continue
         flag = p.get("flag") or {}
         if flag.get("kind") == "unread":

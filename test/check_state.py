@@ -18,7 +18,7 @@ REQ = {
 }
 ALLOWED = {("person", "state"): {"waiting", "working", "failing"}, ("assume", "status"): {"current", "stale", "unread"},
            ("area", "check"): {"passing", "failing", "none"}, ("need", "kind"): {"blocked", "stale", "approve"},
-           ("need", "action"): {"Answer", "Nudge", "Approve"},
+           ("need", "action"): {"Answer", "Remind", "Approve"},
            ("change", "kind"): {"merged", "touched", "blocked", "contract", "held"}}
 
 
@@ -39,7 +39,7 @@ for p in t["people"]:
     [check("file", f) for f in p["files"]]
     [check("assume", a) for a in p["assumes"]]
     if "flag" in p:
-        assert p["flag"]["kind"] in ("collision", "unread", "usage") and p["flag"]["text"]
+        assert p["flag"]["kind"] in ("collision", "unread", "usage", "unpushed") and p["flag"]["text"]
     assert set(p["unread"]) <= {x["id"] for x in t["posts"]}, "unread names unknown posts"
 for a in t["areas"]:
     check("area", a)

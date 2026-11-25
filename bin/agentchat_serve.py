@@ -26,6 +26,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 POSTS_EVERY = 10          # seconds between channel reads
+UNPUSHED_AFTER = 15 * 60  # commits sitting unpushed this long get a flag
+BRANCH_EVERY = 30         # seconds between looks at the team's branch for a new commit to check
+BRANCH_TIMEOUT = 15 * 60  # a ./check run on the team's branch gives up after this
 SYNC_EVERY = 5            # seconds between trades with the team log (TEAMKIT_SERVER)
 POSTS_LIMIT = 20          # newest channel messages shown
 CHANGES_LIMIT = 12        # newest Recent Changes rows
@@ -374,6 +377,10 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
         u = (usage or {}).get(n)
         if u and now - u.get("at", 0) < 900:   # only a recent reading: windows reset and sessions end
             person["usage"] = {k: u[k] for k in ("fiveHour", "resetsAt", "sevenDay") if u.get(k) is not None}
+        last_push = max((e["ts"] for e in evs if e.get("kind") == "push"), default=0)
+        held_back = [e for e in evs if e.get("kind") == "commit" and e["ts"] > last_push]
+        if held_back:
+            person["unpushed"] = {"n": len(held_back), "since": span(now - held_back[0]["ts"]), "ts": held_back[0]["ts"]}
         coll = next((x for x in flist if x.get("collision")), None)
         unread_fact = next((a for a in assumes if a["status"] == "unread"), None)
         if coll:
@@ -386,6 +393,10 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             u = person["usage"]
             reset = f", resets {clock(u['resetsAt'])}" if u.get("resetsAt") else ""
             person["flag"] = {"kind": "usage", "text": f"Usage at {u['fiveHour']}% of the 5-hour limit{reset}"}
+        elif held_back and now - held_back[0]["ts"] >= UNPUSHED_AFTER:
+            k = len(held_back)
+            person["flag"] = {"kind": "unpushed",
+                              "text": f"{k} commit{'' if k == 1 else 's'} not pushed for {span(now - held_back[0]['ts'])}"}
         people.append(person)
         if ask is not None:
             perm = ask.get("kind") == "notify" and ask.get("type") == "permission_prompt"
@@ -393,11 +404,9 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             need = {"id": f"wait-{n}-{int(since)}", "kind": "approve" if perm else "blocked", "for": n,
                     "from": n, "age": span(now - ask["ts"]),
                     "title": f"{cap(n)}'s agent needs permission" if perm else f"{cap(n)}'s agent is waiting for {cap(n)}",
-                    "action": "Approve" if perm else "Answer", "draft": ""}
+                    "action": "Approve" if perm else "Answer", "where": "terminal"}
             if ask.get("text"):
                 need["detail"] = ask["text"]
-            if not perm:
-                need["placeholder"] = f"Answer {cap(n)}'s agent"
             needs.append(need)
 
     # areas
@@ -462,7 +471,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                 "title": f"{files_txt} still assume{'s' if len(s['files']) == 1 else ''} {s['fact']}@{s['v']}",
                 "detail": f"The contract is on {cur}." if s["current"] is not None
                           else f"{s['fact']} is no longer in the contract.",
-                "action": "Nudge",
+                "action": "Remind",
                 "draft": f"{cap(who)}'s agent: {files_txt} still assume{'s' if len(s['files']) == 1 else ''} "
                          f"{s['fact']}@{s['v']}." + (f" Move it to {cur}." if s["current"] is not None else "")}
         needs.append(need)
@@ -768,9 +777,107 @@ def local_team(repo=None, states=None, now=None, write=False):
     events, deliveries = gather(states)
     team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me(), usage=read_usage(states))
     team["builtAt"] = round(now or time.time(), 3)
+    b = branch_view(states[0], [p["id"] for p in team["people"]], now or time.time())
+    if b:
+        team["branch"] = b
     if write:
         write_snapshot(team, states[0])
     return team
+
+
+class BranchCheck(threading.Thread):
+    """Runs ./check on a clean copy of the team's branch (upstream, or HEAD without one) whenever it moves,
+    in a worktree under STATE/branch-check, and records the result in STATE/branch.json. Ignored files such
+    as installed dependencies stay between runs. Off with TEAMKIT_BRANCH_CHECK=0."""
+    daemon = True
+
+    def __init__(self, repo, state_dir):
+        super().__init__(name="branch-check")
+        self.repo, self.state_dir = Path(repo), Path(state_dir)
+        self.wt = self.state_dir / "branch-check" / re.sub(r"[^A-Za-z0-9_.-]", "_", self.repo.name or "repo")
+
+    def run(self):
+        while True:
+            try:
+                self.once()
+            except Exception as e:   # never take serve down; say what happened
+                write_branch(self.state_dir, {**read_branch_file(self.state_dir), "error": str(e)[:160]})
+            time.sleep(BRANCH_EVERY)
+
+    def once(self):
+        up = upstream(self.repo)
+        ref = up or "HEAD"
+        sha = AC.git("-C", self.repo, "rev-parse", ref).strip()
+        cur = read_branch_file(self.state_dir)
+        if cur.get("sha") == sha and cur.get("state") in ("passing", "failing", "none"):
+            return
+        base = {"ref": ref, "sha": sha}
+        try:
+            AC.git("-C", self.repo, "cat-file", "-e", f"{sha}:check")
+        except subprocess.CalledProcessError:
+            write_branch(self.state_dir, {**base, "state": "none", "at": time.time()})
+            return
+        if not (self.wt / ".git").exists():
+            self.wt.parent.mkdir(parents=True, exist_ok=True)
+            AC.git("-C", self.repo, "worktree", "prune")
+            AC.git("-C", self.repo, "worktree", "add", "--detach", "-f", str(self.wt), sha)
+        else:
+            AC.git("-C", self.wt, "checkout", "--detach", "--force", "-q", sha)
+            AC.git("-C", self.wt, "clean", "-fdq")   # keeps ignored files, so installed dependencies stay
+        write_branch(self.state_dir, {**cur, **base, "state": "running", "started": time.time()})
+        t0 = time.time()
+        try:
+            r = subprocess.run(["./check"], cwd=self.wt, capture_output=True, text=True, timeout=BRANCH_TIMEOUT,
+                               stdin=subprocess.DEVNULL)
+            ok, out = r.returncode == 0, (r.stdout or "") + (r.stderr or "")
+        except subprocess.TimeoutExpired:
+            ok, out = False, f"./check took longer than {BRANCH_TIMEOUT // 60} min"
+        an, ae, subject = (AC.git("-C", self.repo, "log", "-1", "--format=%an%x1f%ae%x1f%s", sha).strip().split("\x1f") + ["", "", ""])[:3]
+        res = {**base, "state": "passing" if ok else "failing", "at": time.time(), "took": round(time.time() - t0, 1),
+               "author": an, "email": ae, "subject": subject,
+               "tail": [l for l in out.strip().splitlines() if l.strip()][-6:]}
+        if not ok:   # broken since the first failing commit, not the latest
+            res["since"] = cur.get("since") or time.time()
+            res["brokeBy"] = cur.get("brokeBy") if cur.get("since") else {"author": an, "email": ae, "subject": subject, "sha": sha}
+        write_branch(self.state_dir, res)
+
+
+def read_branch_file(state_dir):
+    try:
+        return json.loads((Path(state_dir) / "branch.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_branch(state_dir, data):
+    try:
+        tmp = Path(state_dir) / f".branch.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, Path(state_dir) / "branch.json")
+    except OSError:
+        pass
+
+
+def branch_view(state_dir, names, now):
+    """What the header and status line say about the team's branch, from STATE/branch.json (None if unknown)."""
+    b = read_branch_file(state_dir)
+    if b.get("state") not in ("passing", "failing", "running") or not b.get("ref"):
+        return None
+    name = b["ref"].split("/", 1)[-1] if b["ref"] != "HEAD" else "this branch"
+    v = {"name": name, "state": b["state"], "sha": (b.get("sha") or "")[:7]}
+    if b.get("at"):
+        v["checked"] = ago(b["at"], now)
+    if b["state"] == "running" and b.get("since"):
+        v["was"] = "failing"
+    if b.get("since") and b["state"] != "passing":
+        v["since"] = clock(b["since"])
+        brk = b.get("brokeBy") or {}
+        who = next((n for n in names if matches_author(n, brk.get("author", ""), brk.get("email", ""))),
+                   (brk.get("author", "").split() or [""])[0].lower())
+        v["by"], v["subject"] = cap(who), brk.get("subject", "")
+    if b.get("tail") and b["state"] == "failing":
+        v["tail"] = b["tail"]
+    return v
 
 
 class Live:
@@ -823,6 +930,9 @@ class Live:
                 team.setdefault("warnings", []).append(f"channel: {self.slack_error}")
             if self.sync_error:
                 team.setdefault("warnings", []).append(f"sync: {self.sync_error}")
+            b = branch_view(self.states[0], [p["id"] for p in team["people"]], now)
+            if b:
+                team["branch"] = b
             write_snapshot(team, self.states[0])
             return team
 
@@ -920,6 +1030,8 @@ def run(ac, argv):
         except (subprocess.CalledProcessError, FileNotFoundError):
             print("agentchat serve: not in a git repo, so no contract or git history (use --repo)", file=sys.stderr)
     live = Live(repo, states)
+    if repo and os.environ.get("TEAMKIT_BRANCH_CHECK", "1") != "0":
+        BranchCheck(repo, live.states[0]).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), handler(live, port))
     print(f"agentchat serve: http://127.0.0.1:{port}/  (repo {repo or '-'}, state "
           f"{', '.join(map(str, live.states))})", flush=True)

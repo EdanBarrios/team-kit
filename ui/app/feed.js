@@ -1,6 +1,7 @@
 // Live data for the page. When `agentchat serve` is running, poll /api/state every 2s, set window.TEAM and
 // fire a `team:update` event on window (event.detail is the new TEAM). When it isn't (the page opened as a
 // file, or served by something else), do nothing: the page keeps sample.js.
+// When it stops answering, fire `team:offline` (the page shows "Disconnected since ...").
 // window.teamPost(text) posts to the team channel as this machine's human; it resolves to the server's reply.
 (function () {
   "use strict";
@@ -15,7 +16,11 @@
         window.dispatchEvent(new CustomEvent("team:update", { detail: team }));
         setTimeout(tick, 2000);
       })
-      .catch(function () { if (live) setTimeout(tick, 2000); });  // keep trying once the server has answered
+      .catch(function () {   // keep trying once the server has answered, and let the page say it's disconnected
+        if (!live) return;
+        window.dispatchEvent(new CustomEvent("team:offline"));
+        setTimeout(tick, 2000);
+      });
   }
   window.teamPost = function (text) {
     return fetch("/api/post", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text }) })
