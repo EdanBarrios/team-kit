@@ -32,7 +32,7 @@ window.TEAM = {
     { id: "orchestrator", path: "src/orchestrator/", owner: "edan", what: "Agent loop, one fork per step",
       agents: ["edan"], check: "passing", lastPush: "12 min ago" },
     { id: "sandbox", path: "src/sandbox/", owner: "keon", what: "Archil pool, pause and resume",
-      agents: ["keon", "edan"], check: "passing", lastPush: "3 min ago", collision: "src/sandbox/pool.py" },
+      agents: ["keon", "edan"], check: "passing", lastPush: "3 min ago", collision: "src/sandbox/pool.py", fresh: true },
     { id: "web", path: "web/", owner: "brendan", what: "Live tree of forks for the demo",
       agents: ["brendan"], check: "failing", lastPush: "25 min ago" },
     { id: "demo", path: "demo/", owner: "brendan", what: "Script, sample inputs, pitch",
@@ -99,6 +99,23 @@ window.TEAM = {
         why: "The kickoff", read: [], unread: [], behind: [] },
     ],
   },
+
+  // Recent Changes, newest first: merges into the team's branch (from git), and the agents' MERGED, TOUCHED,
+  // BLOCKED and CONTRACT CHANGE posts, plus commits the read-before-commit gate held
+  changes: [
+    { id: "c-m14", time: "8:39 PM", age: "3 min ago", kind: "merged", who: "keon", title: "Pause and resume for pooled sandboxes (#14)",
+      areas: ["sandbox"], files: ["src/sandbox/pool.py", "src/sandbox/checkpoint.py", "src/sandbox/test_pool.py"], nfiles: 3 },
+    { id: "c-k2", time: "8:39 PM", age: "3 min ago", kind: "contract", who: "keon", fact: "results.score@2", title: "Score is now 0 to 100 (was 0 to 1)",
+      areas: [], readBy: ["edan", "keon"], notReadBy: ["brendan"] },
+    { id: "c-h1", time: "8:36 PM", age: "6 min ago", kind: "held", who: "brendan", title: "Commit held until the agent read 1 new message", areas: [] },
+    { id: "c-t1", time: "8:34 PM", age: "8 min ago", kind: "touched", who: "edan", owner: "keon", title: "a fork hook in pool.py for the runner", areas: ["sandbox"] },
+    { id: "c-b1", time: "8:31 PM", age: "11 min ago", kind: "blocked", who: "keon", askedOf: "edan", resolved: false,
+      title: "which checkpoint should fork() take for a past step?", areas: [] },
+    { id: "c-m12", time: "8:30 PM", age: "12 min ago", kind: "merged", who: "edan", title: "orchestrator: one fork per agent step",
+      areas: ["orchestrator"], files: ["src/orchestrator/runner.py"], nfiles: 1 },
+    { id: "c-m11", time: "8:17 PM", age: "25 min ago", kind: "merged", who: "brendan", title: "web: the fork tree renders from /api/tree",
+      areas: ["web"], files: ["web/tree.tsx", "web/api.ts"], nfiles: 2 },
+  ],
 
   // the team channel, newest first
   posts: [

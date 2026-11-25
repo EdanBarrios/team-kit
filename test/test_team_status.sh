@@ -61,4 +61,11 @@ echo '{}' | TEAMKIT_NOTIFY_DRY=1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=edan TEAMKIT_
 python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt']=time.time(); t['needs']=[{'id':'n20','for':'edan','title':'from the status line'}]; json.dump(t,open(p,'w'))"
 [[ $(echo '{}' | TEAMKIT_NOTIFY_DRY=1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=edan TEAMKIT_STATUSLINE_NEXT= python3 bin/team-status line) == *"NOTIFY For edan"*"from the status line"* ]] || fail "status line notifies a new task"; pass
 
+# inside cmux, the alert goes through `cmux notify` so it rings this agent's pane
+mkdir -p "$T/bin"; printf '#!/bin/sh\nprintf "%%s|" "$@" > "%s/cmux.args"\n' "$T" > "$T/bin/cmux"; chmod +x "$T/bin/cmux"
+python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt']=time.time(); t['needs'].append({'id':'n21','for':'edan','title':'in cmux'}); json.dump(t,open(p,'w'))"
+PATH="$T/bin:$PATH" CMUX_SURFACE_ID=s1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=edan python3 bin/team-status notify
+for i in $(seq 1 30); do [ -s "$T/cmux.args" ] && break; sleep 0.1; done
+[[ $(cat "$T/cmux.args" 2>/dev/null) == "notify|--title|For edan: Human Task|--subtitle|team-kit|--body|in cmux|" ]] || fail "cmux notify: $(cat "$T/cmux.args" 2>/dev/null)"; pass
+
 echo "team-status: $n checks passed"

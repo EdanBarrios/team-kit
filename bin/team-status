@@ -256,9 +256,12 @@ def seen_path():
 
 
 def notify(title, body):
-    """terminal-notifier opens the page on click; osascript is the no-install fallback."""
-    tn = shutil.which("terminal-notifier")
-    if tn:
+    """Inside cmux, `cmux notify` rings the pane this agent runs in. Otherwise terminal-notifier opens the page
+    on click; osascript is the no-install fallback."""
+    tn, cx = shutil.which("terminal-notifier"), shutil.which("cmux")
+    if cx and (os.environ.get("CMUX_SURFACE_ID") or os.environ.get("CMUX_WORKSPACE_ID")):
+        args = [cx, "notify", "--title", title, "--subtitle", "team-kit", "--body", body]
+    elif tn:
         args = [tn, "-title", title, "-message", body, "-open", PAGE, "-group", "team-kit"]
     else:
         esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')

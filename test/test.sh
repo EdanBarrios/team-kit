@@ -137,7 +137,7 @@ LP=$((PORT + 2)); export AGENTCHAT_DEADLINE=23:59
 AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=alice "$AC" serve --port $LP --repo "$L" --state "$ES" >/dev/null 2>&1 & SRV3=$!
 for i in $(seq 1 50); do curl -sf "http://127.0.0.1:$LP/api/state" >/dev/null && break; sleep 0.1; done
 curl -sf "http://127.0.0.1:$LP/api/state" > "$T/state.json" && python3 -I "$KIT/test/check_state.py" "$T/state.json" && pass "/api/state has the sample.js TEAM shape" || fail "/api/state has the sample.js TEAM shape"
-python3 -I - "$T/state.json" <<'PY' && pass "/api/state: states, collision, stale, unread fact, needs" || fail "/api/state: states, collision, stale, unread fact, needs"
+python3 -I - "$T/state.json" <<'PY' && pass "/api/state: states, collision, stale, unread fact, needs, recent changes" || fail "/api/state: states, collision, stale, unread fact, needs, recent changes"
 import json, sys
 t = json.load(open(sys.argv[1])); P = {p["id"]: p for p in t["people"]}
 a, b = P["alice"], P["bob"]
@@ -159,6 +159,10 @@ K = {n["kind"]: n for n in t["needs"]}
 assert K["approve"]["for"] == "alice" and K["stale"]["for"] == "bob" and "web/render.py" in K["stale"]["title"], K
 assert K["blocked"]["for"] == "alice" and K["blocked"]["from"] == "bob" and "is 100 the max?" in K["blocked"]["title"], K
 assert [p["kind"] for p in t["posts"]] == ["blocked", "contract"] and t["posts"][1]["fact"] == "results.score@2"
+C = {}
+[C.setdefault(c["kind"], c) for c in t["changes"]]
+assert C["blocked"]["askedOf"] == "alice" and not C["blocked"]["resolved"] and C["contract"]["fact"] == "results.score@2", C
+assert C["merged"]["title"] == "scorer: 0-100" and C["merged"]["who"] == "alice" and C["merged"]["areas"] == ["scorer"], C["merged"]
 assert t["timeLeft"]["h"] >= 0 and t["source"] == "live"
 PY
 echo '{"session_id":"b2"}' | AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=bob "$AC" hook-inbox >/dev/null

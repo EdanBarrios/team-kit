@@ -4,7 +4,8 @@ import json
 import sys
 
 REQ = {
-    "top": {"project": str, "now": str, "people": list, "areas": list, "edges": list, "needs": list, "posts": list},
+    "top": {"project": str, "now": str, "people": list, "areas": list, "edges": list, "needs": list, "posts": list,
+            "changes": list},
     "person": {"id": str, "name": str, "initial": str, "color": int, "state": str, "stateText": str, "since": str,
                "turns": int, "summary": str, "files": list, "assumes": list, "unread": list},
     "file": {"path": str},
@@ -13,10 +14,12 @@ REQ = {
     "edge": {"fact": str, "version": int},
     "need": {"id": str, "kind": str, "for": str, "from": str, "age": str, "title": str, "action": str},
     "post": {"id": str, "time": str, "who": str, "text": str},
+    "change": {"id": str, "kind": str, "who": str, "title": str, "time": str, "age": str, "areas": list},
 }
 ALLOWED = {("person", "state"): {"waiting", "working", "failing"}, ("assume", "status"): {"current", "stale", "unread"},
            ("area", "check"): {"passing", "failing", "none"}, ("need", "kind"): {"blocked", "stale", "approve"},
-           ("need", "action"): {"Answer", "Nudge", "Approve"}}
+           ("need", "action"): {"Answer", "Nudge", "Approve"},
+           ("change", "kind"): {"merged", "touched", "blocked", "contract", "held"}}
 
 
 def check(kind, obj):
@@ -36,7 +39,7 @@ for p in t["people"]:
     [check("file", f) for f in p["files"]]
     [check("assume", a) for a in p["assumes"]]
     if "flag" in p:
-        assert p["flag"]["kind"] in ("collision", "unread") and p["flag"]["text"]
+        assert p["flag"]["kind"] in ("collision", "unread", "usage") and p["flag"]["text"]
     assert set(p["unread"]) <= {x["id"] for x in t["posts"]}, "unread names unknown posts"
 for a in t["areas"]:
     check("area", a)
@@ -51,6 +54,9 @@ for n in t["needs"]:
     check("need", n)
 for p in t["posts"]:
     check("post", p)
+for c in t["changes"]:
+    check("change", c)
+    assert {a["id"] for a in t["areas"]} >= set(c["areas"]), "change names unknown areas"
 for k in ("timeLeft", "freeze"):
     if k in t:
         assert isinstance(t[k], dict)

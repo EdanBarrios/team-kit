@@ -532,8 +532,9 @@ def contract_facts(path):
 
 def commit_log(root, revs=()):
     """Commits newest first: {sha, author, email, ts, subject, files, assumed: {fact: version}}.
-    revs: which history to read (default HEAD); several revs read their union."""
-    log = git("-C", root, "log", "--name-only", "--format=%x1e%h%x1f%an%x1f%ae%x1f%ct%x1f%s%x1f%B%x1d", *revs)
+    revs: which history to read (default HEAD); several revs read their union. --date-order never lists a
+    parent before its child, even when both were committed in the same second."""
+    log = git("-C", root, "log", "--date-order", "--name-only", "--format=%x1e%h%x1f%an%x1f%ae%x1f%ct%x1f%s%x1f%B%x1d", *revs)
     out = []
     for rec in log.split("\x1e")[1:]:
         head, _, names = rec.partition("\x1d")

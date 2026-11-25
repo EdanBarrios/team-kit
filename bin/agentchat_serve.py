@@ -27,6 +27,8 @@ from pathlib import Path
 
 POSTS_EVERY = 10          # seconds between channel reads
 POSTS_LIMIT = 20          # newest channel messages shown
+CHANGES_LIMIT = 12        # newest Recent Changes rows
+FRESH = 10 * 60           # an area merged into this recently lights up on the map
 FILES_WINDOW = 3 * 3600   # edits older than this aren't "current files"
 WAITING_NOTES = {"permission_prompt", "idle_prompt", "elicitation_dialog", "elicitation_url_dialog",
                  "agent_needs_input"}
@@ -273,7 +275,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             read.setdefault(w, set()).update(x for x in d.get("lines") or [] if isinstance(x, str))
 
     # contract and git
-    contract_text, commits, stale, facts = "", [], [], {}
+    contract_text, commits, stale, facts, up = "", [], [], {}, None
     if repo:
         cf = Path(repo) / "CONTRACT.md"
         if cf.exists():
@@ -400,7 +402,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             rows = [{"path": t + "/", "owner": "", "what": ""} for t in tops]
         except (subprocess.CalledProcessError, OSError):
             pass
-    areas, area_of = [], {}
+    areas, area_of, tests = [], {}, []
     for r in rows:
         path = r["path"] if r["path"].endswith("/") or "." in Path(r["path"]).name else r["path"] + "/"
         aid = Path(path.rstrip("/")).name.lower() or path
@@ -416,6 +418,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
         if coll:
             a["collision"] = coll
         areas.append(a)
+        tests.append((aid, under))
         for key in (aid, path.rstrip("/").lower(), r["owner"]):
             if key:
                 area_of.setdefault(key, aid)
@@ -465,9 +468,14 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                           "age": span(now - p["ts"]), "title": f"{p['who']}'s agent asks: {p['text'].split(': ', 1)[-1]}",
                           "action": "Answer", "draft": "", "placeholder": f"Answer {p['who']}'s agent"})
 
+    changes = recent_changes(repo, up, commits, posts, by, names, tests, area_of, now)
+    for a in areas:
+        if any(c["kind"] == "merged" and a["id"] in c["areas"] and now - c["ts"] < FRESH for c in changes):
+            a["fresh"] = True
+
     team = {"source": "live", "project": env.get("AGENTCHAT_PROJECT") or (Path(repo).name if repo else ""),
             "now": clock(now), "me": name, "people": people, "areas": areas, "edges": edges, "needs": needs,
-            "posts": posts}
+            "posts": posts, "changes": changes}
     if env.get("AGENTCHAT_EVENT"):
         team["event"] = env["AGENTCHAT_EVENT"]
     for key, var in (("deadline", "AGENTCHAT_DEADLINE"), ("freeze", "AGENTCHAT_FREEZE")):
@@ -482,6 +490,79 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
     if warnings:
         team["warnings"] = warnings
     return team
+
+
+def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
+    """Recent Changes, newest first: what merged into the team's branch (and which areas it touched), who
+    touched someone else's area, who got blocked, contract changes, and commits the gate held."""
+    def areas_of(files):
+        return [aid for aid, under in tests if any(under(f) for f in files)]
+
+    out = []
+    if repo and commits:
+        try:   # the team's branch as merged: direct commits and merge commits, not a merged branch's own commits
+            main = AC.git("-C", repo, "rev-list", "--first-parent", "-n", "60", up or "HEAD").split()
+        except (subprocess.CalledProcessError, OSError):
+            main = []
+        for c in commits:   # newest first
+            if len(out) >= CHANGES_LIMIT:
+                break
+            if not any(full.startswith(c["sha"]) for full in main):
+                continue
+            files, title = c["files"], c["subject"]
+            try:
+                if not files:   # a merge commit: what the merge brought in
+                    parents = AC.git("-C", repo, "rev-list", "--parents", "-n", "1", c["sha"]).split()
+                    if len(parents) > 2:
+                        files = [f for f in AC.git("-C", repo, "diff", "--name-only", parents[1], c["sha"]).splitlines() if f]
+                        pr = re.match(r"Merge pull request (#\d+)", title)
+                        body = [l.strip() for l in AC.git("-C", repo, "log", "-1", "--format=%b", c["sha"]).splitlines() if l.strip()]
+                        if pr and body:
+                            title = f"{body[0]} ({pr.group(1)})"
+            except (subprocess.CalledProcessError, OSError):
+                pass
+            if not files:
+                continue
+            who = next((n for n in names if matches_author(n, c["author"], c["email"])),
+                       (c["author"].split() or [""])[0].lower())
+            out.append({"id": f"commit-{c['sha']}", "ts": c["ts"], "kind": "merged", "who": who, "title": title,
+                        "files": files[:6], "nfiles": len(files), "areas": areas_of(files), "sha": c["sha"]})
+    merges = list(out)
+
+    def lead_area(text):   # "web: the tree renders" names the web area
+        m = re.match(r"\s*([\w./-]+?)/?:", text)
+        return [area_of[m.group(1).lower()]] if m and m.group(1).lower() in area_of else []
+
+    for i, p in enumerate(posts):
+        k, base = p.get("kind"), {"id": f"post-{p['id']}", "ts": p["ts"], "who": p["who"]}
+        if k == "merged":
+            # an agent's MERGED post for a commit already listed from git says the same thing
+            if any(c["who"] == p["who"] and -120 <= p["ts"] - c["ts"] < 1800 for c in merges):
+                continue
+            title = re.sub(r"^Shipped\s+", "", p["text"])
+            out.append({**base, "kind": "merged", "title": title, "areas": lead_area(title)})
+        elif k == "touched":
+            m = re.match(r"Touched ([\w.-]+)'s area:\s*(.*)", p["text"], re.S)
+            owner = m.group(1).lower() if m else ""
+            out.append({**base, "kind": "touched", "title": m.group(2) if m else p["text"], "owner": owner,
+                        "areas": [area_of[owner]] if owner in area_of else []})
+        elif k == "blocked":
+            answered = any(q["who"] == p["askedOf"] for q in posts[:i])
+            out.append({**base, "kind": "blocked", "title": p["text"].split(": ", 1)[-1], "askedOf": p["askedOf"],
+                        "resolved": answered, "areas": []})
+        elif k == "contract":
+            out.append({**base, "kind": "contract", "title": p["text"], "fact": p.get("fact", ""),
+                        "readBy": p["readBy"], "notReadBy": p["notReadBy"], "areas": []})
+    for n in names:
+        for e in by[n]:
+            if e.get("kind") == "held":
+                k = e.get("n") or 0
+                out.append({"id": f"held-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "held", "who": n, "areas": [],
+                            "title": f"Commit held until the agent read {k} new message{'' if k == 1 else 's'}"})
+    out.sort(key=lambda c: -c["ts"])
+    for c in out[:CHANGES_LIMIT]:
+        c["time"], c["age"] = clock(c["ts"]), ago(c["ts"], now)
+    return out[:CHANGES_LIMIT]
 
 
 def at_today(hhmm, now):
