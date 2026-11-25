@@ -8,7 +8,7 @@ strip() { sed 's/\x1b\[[0-9;]*m//g; s/\x1b\]8;;[^\x1b]*\x1b\\//g; s/\x1b\]8;;\x1
 
 node -e "global.window={}; require('./ui/app/sample.js'); const t=window.TEAM; t.builtAt=Date.now()/1000;
 require('fs').writeFileSync('$T/team.json', JSON.stringify(t));"
-line() { echo '{}' | AGENTCHAT_STATE=$T AGENTCHAT_NAME=$1 TEAMKIT_STATUSLINE_NEXT="${2:-}" COLUMNS=${3:-160} python3 bin/team-status line | strip; }
+line() { echo '{}' | TEAMKIT_NO_NOTIFY=1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=$1 TEAMKIT_STATUSLINE_NEXT="${2:-}" COLUMNS=${3:-160} python3 bin/team-status line | strip; }
 
 out=$(line edan)
 [[ $out == *"⚑ 3 for you"* ]] || fail "edan sees his 3 tasks: $out"; pass
@@ -49,10 +49,16 @@ python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt
 
 # usage: your status line saves your reading for the team; a teammate near the limit shows in yours
 echo '{"rate_limits":{"five_hour":{"used_percentage":91.4,"resets_at":1790000000},"seven_day":{"used_percentage":40}}}' |
-  AGENTCHAT_STATE=$T AGENTCHAT_NAME=keon TEAMKIT_STATUSLINE_NEXT= python3 bin/team-status line >/dev/null
+  TEAMKIT_NO_NOTIFY=1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=keon TEAMKIT_STATUSLINE_NEXT= python3 bin/team-status line >/dev/null
 python3 -c "import json; u=json.load(open('$T/usage/keon.json')); assert u['fiveHour']==91 and u['sevenDay']==40, u" || fail "keon's usage saved"; pass
 python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt']=time.time(); [x.update(usage={'fiveHour':91}) for x in t['people'] if x['id']=='keon']; t['needs']=[]; json.dump(t,open(p,'w'))"
 [[ $(line edan) == *"keon at 91% usage"* ]] || fail "edan sees keon near the limit: $(line edan)"; pass
 [[ $(line keon) != *"keon at 91%"* ]] || fail "keon isn't told about himself (his own line shows it)"; pass
+
+# the status line itself sends notifications (dry run here)
+rm -f "$T/notified.json"
+echo '{}' | TEAMKIT_NOTIFY_DRY=1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=edan TEAMKIT_STATUSLINE_NEXT= python3 bin/team-status line >/dev/null
+python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt']=time.time(); t['needs']=[{'id':'n20','for':'edan','title':'from the status line'}]; json.dump(t,open(p,'w'))"
+[[ $(echo '{}' | TEAMKIT_NOTIFY_DRY=1 AGENTCHAT_STATE=$T AGENTCHAT_NAME=edan TEAMKIT_STATUSLINE_NEXT= python3 bin/team-status line) == *"NOTIFY For edan"*"from the status line"* ]] || fail "status line notifies a new task"; pass
 
 echo "team-status: $n checks passed"
