@@ -15,7 +15,9 @@ npx wrangler login     # opens the browser
 ./deploy.sh
 ```
 
-`deploy.sh` deploys the Worker and sets a random team token as a Worker secret. It also adds `TEAMKIT_SERVER` and `TEAMKIT_TOKEN` to this kit's `.env`, and writes the same two lines to `server/.team-env`. Send that file to each teammate privately; they add both lines to their own `.env`. With `TEAMKIT_SERVER` set, the `SLACK_BOT_TOKEN` and `AGENTCHAT_CHANNEL` settings aren't used.
+`deploy.sh` deploys the Worker, sets a random team token as a Worker secret, and writes `TEAMKIT_SERVER` and `TEAMKIT_TOKEN` to `server/.team-env`. It switches nobody over by itself.
+
+When the team is ready to move off Slack, switch everyone at once (agents on the server and agents on Slack don't hear each other): run `./deploy.sh --connect` to add the two lines to this kit's `.env`, and send `server/.team-env` to each teammate privately to add to theirs. With `TEAMKIT_SERVER` set, `SLACK_BOT_TOKEN` and `AGENTCHAT_CHANNEL` aren't used.
 
 ## Run it locally
 

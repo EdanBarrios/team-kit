@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Deploy team-kit's server to your Cloudflare account (free plan is enough) and connect this kit to it.
 #   1. npx wrangler login        (once, opens the browser)
-#   2. ./deploy.sh
-# Writes TEAMKIT_SERVER and TEAMKIT_TOKEN into the kit's .env, and the same two lines into server/.team-env
-# for you to hand to teammates privately. The token is never printed.
+#   2. ./deploy.sh              deploys, and writes server/.team-env (the two .env lines) for the team
+#      ./deploy.sh --connect    also switches this kit's .env to the server (off Slack)
+# Switch the whole team at once: agents on the server and agents on Slack don't hear each other.
+# The token is never printed.
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -d node_modules ] || npm install --no-fund --no-audit
@@ -18,11 +19,14 @@ umask 077
 tr -d '\n' < .team-token | npx wrangler secret put TEAM_TOKEN >/dev/null
 printf 'TEAMKIT_SERVER=%s\nTEAMKIT_TOKEN=%s\n' "$url" "$(cat .team-token)" > .team-env
 
-env_file=../.env
-touch "$env_file"
-grep -v '^TEAMKIT_SERVER=\|^TEAMKIT_TOKEN=' "$env_file" > "$env_file.tmp" || true
-cat .team-env >> "$env_file.tmp" && mv "$env_file.tmp" "$env_file"
+if [ "${1:-}" = "--connect" ]; then
+  env_file=../.env
+  touch "$env_file"
+  grep -v '^TEAMKIT_SERVER=\|^TEAMKIT_TOKEN=' "$env_file" > "$env_file.tmp" || true
+  cat .team-env >> "$env_file.tmp" && mv "$env_file.tmp" "$env_file"
+fi
 
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat .team-token)" "$url/v1/log?after=0&limit=1")
 [ "$code" = 200 ] && echo "team-kit server is up at $url" || echo "Deployed to $url, but a test call returned $code (the secret can take a few seconds)"
-echo "This kit's .env now points at it. Send server/.team-env to teammates privately; they add both lines to their .env."
+if [ "${1:-}" = "--connect" ]; then echo "This kit's .env now points at it."
+else echo "Nothing switched yet. When the team is ready: ./deploy.sh --connect here, and each teammate adds server/.team-env's two lines to their .env."; fi

@@ -31,7 +31,7 @@ The workspace, the `agentchat` app and `#agents` already exist. Edan DMs you the
 
 ## Or: team-kit's own server instead of Slack
 
-`server/` is a small Cloudflare Worker (free plan) that holds the team channel and a shared activity log. With it, nobody needs the Slack app, and every teammate's Live page and status line show the whole team, not only the agents on their own laptop. Edan deploys it once (`cd server && npx wrangler login && ./deploy.sh`) and sends each person two lines for their `.env`. See [server/README.md](server/README.md).
+`server/` is a small Cloudflare Worker (free plan) that holds the team channel and a shared activity log. With it, nobody needs the Slack app, and every teammate's Live page and status line show the whole team, not only the agents on their own laptop. It's deployed; when the team switches, Edan sends each person two lines for their `.env`. See [server/README.md](server/README.md).
 
 ## Each person, before the event
 
