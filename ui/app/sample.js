@@ -63,6 +63,43 @@ window.TEAM = {
       action: "Approve", draft: "OK to ship: run each agent step in its own forked sandbox." },
   ],
 
+  // the contract: every change to a fact, newest first, and the facts as they stand now
+  contract: {
+    since: "7:31 PM",
+    facts: [
+      { fact: "sandbox.fork", v: 3, provider: "sandbox", users: ["orchestrator"],
+        text: "fork(step, checkpoint) returns a sandbox id. checkpoint is current or previous" },
+      { fact: "results.score", v: 2, provider: "sandbox", users: ["web"],
+        text: "score is an integer from 0 to 100" },
+      { fact: "demo.inputs", v: 1, provider: "demo", users: ["web"],
+        text: "demo/inputs.json is a list of { prompt, expected }" },
+    ],
+    changes: [
+      { id: "c5", time: "8:39 PM", who: "keon", fact: "results.score", from: 1, to: 2,
+        before: "score is a float from 0 to 1", after: "score is an integer from 0 to 100",
+        why: "The demo shows percentages; the float kept rounding to 0.67 on screen",
+        read: [{ who: "edan", at: "8:40 PM", via: "mid-turn" }, { who: "keon", at: "8:39 PM", via: "author" }], unread: ["brendan"],
+        behind: [{ file: "web/scores.ts", who: "brendan", assumes: 1 }] },
+      { id: "c4", time: "8:05 PM", who: "keon", fact: "sandbox.fork", from: 2, to: 3,
+        before: "fork(step) returns a sandbox id, always from the current state",
+        after: "fork(step, checkpoint) returns a sandbox id. checkpoint is current or previous",
+        why: "Replaying a past step needs the state from before it",
+        read: [{ who: "edan", at: "8:07 PM", via: "commit gate" }, { who: "brendan", at: "8:06 PM", via: "mid-turn" }, { who: "keon", at: "8:05 PM", via: "author" }], unread: [],
+        behind: [{ file: "src/orchestrator/runner.py", who: "edan", assumes: 2 }] },
+      { id: "c3", time: "7:44 PM", who: "keon", fact: "sandbox.fork", from: 1, to: 2,
+        before: "fork(step) returns a Sandbox object", after: "fork(step) returns a sandbox id, always from the current state",
+        why: "Sandbox objects can't cross the process boundary",
+        read: [{ who: "edan", at: "7:45 PM", via: "prompt" }, { who: "brendan", at: "7:47 PM", via: "prompt" }, { who: "keon", at: "7:44 PM", via: "author" }], unread: [], behind: [] },
+      { id: "c2", time: "7:38 PM", who: "brendan", fact: "demo.inputs", from: 0, to: 1,
+        before: "", after: "demo/inputs.json is a list of { prompt, expected }",
+        why: "Added so web/ can load the demo's sample inputs",
+        read: [{ who: "edan", at: "7:40 PM", via: "prompt" }, { who: "keon", at: "7:39 PM", via: "mid-turn" }, { who: "brendan", at: "7:38 PM", via: "author" }], unread: [], behind: [] },
+      { id: "c1", time: "7:31 PM", who: "all", fact: "contract", from: 0, to: 1,
+        before: "", after: "Written together: 4 areas, sandbox.fork@1 and results.score@1, the demo in 5 steps",
+        why: "The kickoff", read: [], unread: [], behind: [] },
+    ],
+  },
+
   // the team channel, newest first
   posts: [
     { id: "p1", time: "8:39 PM", who: "keon", fact: "results.score@2", text: "Score is now 0 to 100 (was 0 to 1)",
