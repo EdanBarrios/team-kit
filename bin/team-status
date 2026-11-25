@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""team-status: the team's state where you already are.
+
+  team-status line     Claude Code status line. Runs your own status line first (stdin passed through),
+                       then prints one team row: what's waiting on you, unread changes, stale facts,
+                       collisions, time left. Local files only, no network.
+  team-status notify   One pass: a macOS notification for each Human Task that is newly yours.
+  team-status watch    notify every 5 seconds, until stopped.
+
+Both read the team snapshot (the Live page's TEAM object as JSON). Where it lives:
+  $TEAMKIT_SNAPSHOT, else $AGENTCHAT_STATE/team.json, else ~/.agentchat/team.json
+You are $AGENTCHAT_NAME. Your own status line command is $TEAMKIT_STATUSLINE_NEXT, else the
+command saved in $AGENTCHAT_STATE/statusline-next at install time.
+"""
+import json, os, re, shutil, subprocess, sys, time
+
+STALE_AFTER = 600          # a snapshot older than this is not shown as current
+PAGE = os.environ.get("TEAMKIT_PAGE", "http://127.0.0.1:8766/")
+
+R, DIM, BOLD = "\033[0m", "\033[2m", "\033[1m"
+YEL, ORG, RED, GRN, CYN = "\033[38;5;221m", "\033[38;5;215m", "\033[38;5;210m", "\033[38;5;114m", "\033[38;5;117m"
+ANSI = re.compile(r"\033\[[0-9;]*m|\033\]8;;[^\033]*\033\\\\")
+
+
+def state_dir():
+    return os.environ.get("AGENTCHAT_STATE") or os.path.expanduser("~/.agentchat")
+
+
+def snapshot_path():
+    return os.environ.get("TEAMKIT_SNAPSHOT") or os.path.join(state_dir(), "team.json")
+
+
+def load_team():
+    """The snapshot and its age in seconds, or (None, None)."""
+    p = snapshot_path()
+    try:
+        with open(p) as f:
+            team = json.load(f)
+    except (OSError, ValueError):
+        return None, None
+    built = team.get("builtAt")
+    try:
+        age = time.time() - float(built) if built is not None else time.time() - os.path.getmtime(p)
+    except (TypeError, ValueError, OSError):
+        age = None
+    return team, age
+
+
+def me():
+    return (os.environ.get("AGENTCHAT_NAME") or "").strip().lower()
+
+
+def short(path):
+    return path.rstrip("/").rsplit("/", 1)[-1] if path else path
+
+
+def clip(text, n):
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def open_needs(team, who):
+    return [n for n in team.get("needs") or [] if (n.get("for") or "").lower() == who and not n.get("done")]
+
+
+# ---------------------------------------------------------------- status line
+
+def team_row(team, age):
+    who = me()
+    parts = []
+    mine = open_needs(team, who) if who else []
+    width = shutil.get_terminal_size((140, 20)).columns - 2
+    if mine:
+        first = clip(mine[0].get("title", ""), max(14, min(48, width - 72)))
+        more = f" +{len(mine) - 1}" if len(mine) > 1 else ""
+        parts.append(f"{YEL}{BOLD}⚑ {len(mine)} for you{R}{YEL}: {first}{more}{R}")
+
+    # a collision you're in outranks news about other people
+    for a in team.get("areas") or []:
+        if a.get("collision") and (not who or who in [x.lower() for x in a.get("agents") or []]):
+            parts.append(f"{ORG}collision in {short(a['collision'])}{R}")
+
+    for p in team.get("people") or []:
+        if p.get("id", "").lower() == who:
+            if p.get("unread"):
+                parts.append(f"{CYN}{len(p['unread'])} unread for you{R}")
+            continue
+        flag = p.get("flag") or {}
+        if flag.get("kind") == "unread":
+            fact = next((a for a in p.get("assumes") or [] if a.get("status") == "unread"), None)
+            what = f"{fact['fact']}@{fact['current']}" if fact else "the latest change"
+            parts.append(f"{CYN}{p.get('name')} hasn't read {what}{R}")
+
+    for e in team.get("edges") or []:
+        if e.get("stale"):
+            note = e.get("staleNote") or f"{e.get('fact')}@{e.get('version')}"
+            parts.append(f"{ORG}stale: {clip(note, 34)}{R}")
+
+    failing = [p.get("name") for p in team.get("people") or [] if p.get("state") == "failing"]
+    if who in [f.lower() for f in failing]:
+        parts.append(f"{RED}your check is failing{R}")
+    others = [f for f in failing if f.lower() != who]
+    if others:
+        parts.append(f"{RED}check failing: {', '.join(others)}{R}")
+
+    if not parts:
+        parts.append(f"{GRN}✓ nothing waiting on you{R}")
+
+    # the tail always shows: time left, then the link to the page if there's room
+    tail = []
+    tl = team.get("timeLeft") or {}
+    if "h" in tl or "m" in tl:
+        left = f"{tl.get('h', 0)}h {tl.get('m', 0)}m left"
+        fz = team.get("freeze") or {}
+        if isinstance(fz.get("inMin"), (int, float)) and 0 < fz["inMin"] <= 30:
+            left += f", freeze in {fz['inMin']} min"
+        tail.append(f"{DIM}{left}{R}")
+    if age is not None and age > STALE_AFTER:
+        parts.insert(0, f"{DIM}(as of {int(age // 60)} min ago){R}")
+    link = f"{DIM}\033]8;;{PAGE}\033\\open page\033]8;;\033\\{R}"
+
+    sep = f"  {DIM}·{R}  "
+    vis = lambda xs: len(ANSI.sub("", sep.join(xs)))
+    keep = list(parts)
+    while len(keep) > 1 and vis(keep + tail) > width:   # drop the least urgent items, which come last
+        keep.pop()
+    row = keep + tail
+    if vis(row + [link]) <= width:
+        row.append(link)
+    return sep.join(row)
+
+
+def own_line(stdin_text):
+    cmd = os.environ.get("TEAMKIT_STATUSLINE_NEXT")
+    if cmd is None:
+        try:
+            with open(os.path.join(state_dir(), "statusline-next")) as f:
+                cmd = f.read().strip()
+        except OSError:
+            cmd = ""
+    if not cmd:
+        return ""
+    try:
+        out = subprocess.run(cmd, shell=True, input=stdin_text, capture_output=True, text=True, timeout=2)
+        return out.stdout.rstrip("\n")
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def cmd_line():
+    stdin_text = sys.stdin.read() if not sys.stdin.isatty() else ""
+    mine = own_line(stdin_text)
+    if mine:
+        print(mine)
+    team, age = load_team()
+    if team is not None:
+        try:
+            print(team_row(team, age))
+        except Exception:      # a bad snapshot must never blank the user's own line
+            pass
+
+
+# ---------------------------------------------------------------- notifications
+
+def seen_path():
+    return os.path.join(state_dir(), "notified.json")
+
+
+def notify(title, body):
+    """terminal-notifier opens the page on click; osascript is the no-install fallback."""
+    tn = shutil.which("terminal-notifier")
+    if tn:
+        args = [tn, "-title", title, "-message", body, "-open", PAGE, "-group", "team-kit"]
+    else:
+        esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')
+        args = ["osascript", "-e", f'display notification "{esc(body)}" with title "{esc(title)}"']
+    if os.environ.get("TEAMKIT_NOTIFY_DRY"):
+        print("NOTIFY", title, "|", body)
+        return
+    try:
+        subprocess.run(args, capture_output=True, timeout=5)
+    except (subprocess.SubprocessError, OSError):
+        pass
+
+
+def cmd_notify():
+    team, age = load_team()
+    who = me()
+    if team is None or not who or (age is not None and age > STALE_AFTER):
+        return 0
+    try:
+        with open(seen_path()) as f:
+            seen = json.load(f)
+        first_run = False
+    except (OSError, ValueError):
+        seen, first_run = {}, True
+    current = {n["id"]: n for n in open_needs(team, who) if n.get("id")}
+    for nid, n in current.items():
+        if nid in seen:
+            continue
+        seen[nid] = time.time()
+        if not first_run:      # starting up shows what's waiting in the status line, not as a burst of alerts
+            notify(f"For {who}: {n.get('action') or 'Human Task'}", n.get("title", ""))
+    # forget tasks that are gone, so a task that comes back alerts again
+    seen = {k: v for k, v in seen.items() if k in current}
+    try:
+        os.makedirs(state_dir(), exist_ok=True)
+        tmp = seen_path() + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(seen, f)
+        os.replace(tmp, seen_path())
+    except OSError:
+        pass
+    return 0
+
+
+def cmd_watch():
+    try:
+        while True:
+            cmd_notify()
+            time.sleep(5)
+    except KeyboardInterrupt:
+        return 0
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "line"
+    if cmd == "line":
+        cmd_line()
+    elif cmd == "notify":
+        return cmd_notify()
+    elif cmd == "watch":
+        return cmd_watch()
+    else:
+        print(__doc__.strip())
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

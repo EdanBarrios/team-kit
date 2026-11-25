@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Checks for bin/team-status: the team status line and Human Task notifications.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+n=0; pass() { n=$((n+1)); }; fail() { echo "FAIL: $1"; exit 1; }
+strip() { sed 's/\x1b\[[0-9;]*m//g; s/\x1b\]8;;[^\x1b]*\x1b\\//g; s/\x1b\]8;;\x1b\\//g'; }
+
+node -e "global.window={}; require('./ui/app/sample.js'); const t=window.TEAM; t.builtAt=Date.now()/1000;
+require('fs').writeFileSync('$T/team.json', JSON.stringify(t));"
+line() { echo '{}' | AGENTCHAT_STATE=$T AGENTCHAT_NAME=$1 TEAMKIT_STATUSLINE_NEXT="${2:-}" COLUMNS=${3:-160} python3 bin/team-status line | strip; }
+
+out=$(line edan)
+[[ $out == *"⚑ 3 for you"* ]] || fail "edan sees his 3 tasks: $out"; pass
+[[ $out == *"collision in pool.py"* ]] || fail "edan sees his collision: $out"; pass
+[[ $out == *"1h 18m left"* ]] || fail "time left shown: $out"; pass
+
+out=$(line edan "" 90)
+[[ $out == *"1h 18m left"* ]] || fail "time left survives a narrow terminal: $out"; pass
+[[ ${#out} -le 92 ]] || fail "row fits 90 columns (${#out})"; pass
+
+out=$(line brendan)
+[[ $out == *"1 unread for you"* && $out == *"your check is failing"* ]] || fail "brendan's own view: $out"; pass
+[[ $out != *"for you:"* ]] || fail "brendan has no tasks: $out"; pass
+
+out=$(line keon "echo my-own-line")
+[[ $(echo "$out" | head -1) == "my-own-line" ]] || fail "your own status line comes first"; pass
+[[ $(echo "$out" | wc -l | tr -d ' ') == 2 ]] || fail "then one team row"; pass
+
+echo 'not json' > "$T/bad.json"
+out=$(echo '{}' | TEAMKIT_SNAPSHOT=$T/bad.json TEAMKIT_STATUSLINE_NEXT="echo mine" python3 bin/team-status line)
+[[ $out == "mine" ]] || fail "a broken snapshot never blanks your own line: $out"; pass
+
+out=$(echo '{}' | AGENTCHAT_STATE=$T/nowhere TEAMKIT_STATUSLINE_NEXT="echo mine" python3 bin/team-status line)
+[[ $out == "mine" ]] || fail "no snapshot: just your own line"; pass
+
+notify() { AGENTCHAT_STATE=$T AGENTCHAT_NAME=$1 TEAMKIT_NOTIFY_DRY=1 python3 bin/team-status notify; }
+[[ -z $(notify edan) ]] || fail "first run is silent"; pass
+python3 -c "import json; p='$T/team.json'; t=json.load(open(p)); t['needs'].append({'id':'n9','for':'edan','action':'Answer','title':'new ask'}); json.dump(t,open(p,'w'))"
+[[ $(notify edan) == *"new ask"* ]] || fail "a new task for you alerts"; pass
+[[ -z $(notify edan) ]] || fail "only once"; pass
+rm -f "$T/notified.json"; notify keon >/dev/null
+python3 -c "import json; p='$T/team.json'; t=json.load(open(p)); t['needs'].append({'id':'n10','for':'edan','title':'not keon'}); json.dump(t,open(p,'w'))"
+[[ -z $(notify keon) ]] || fail "someone else's task doesn't alert you"; pass
+
+python3 -c "import json,time; p='$T/team.json'; t=json.load(open(p)); t['builtAt']=time.time()-3600; t['needs'].append({'id':'n11','for':'edan','title':'old'}); json.dump(t,open(p,'w'))"
+[[ -z $(notify edan) ]] || fail "an hour-old snapshot doesn't alert"; pass
+[[ $(line edan) == *"as of 60 min ago"* ]] || fail "an old snapshot says how old it is"; pass
+
+echo "team-status: $n checks passed"
