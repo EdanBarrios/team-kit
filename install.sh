@@ -73,6 +73,10 @@ hooks.setdefault("PreToolUse", []).append(
      "hooks": [{"type": "command", "command": f"'{bin_}' hook-guard", "timeout": 8}]})
 hooks.setdefault("PostToolUse", []).append(
     {"hooks": [{"type": "command", "command": f"'{bin_}' hook-midturn", "timeout": 5}]})
+# what the agent is doing, for the Live page (`agentchat serve`): a local log line, no network
+for event in ("Notification", "Stop", "SessionEnd", "PostToolUseFailure"):
+    hooks.setdefault(event, []).append(
+        {"hooks": [{"type": "command", "command": f"'{bin_}' hook-event", "timeout": 5}]})
 path.write_text(json.dumps(s, indent=2) + "\n")
 print(f"hooks -> {path}")
 PY

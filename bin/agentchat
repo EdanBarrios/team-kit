@@ -19,6 +19,12 @@ Hooks (wired in by install.sh, not for direct use):
                           commit or push until this session has read the channel's new messages
   agentchat hook-midturn  PostToolUse: during a long turn, pass on new channel messages (checks at most
                           every 30s), so agents don't wait for their human's next prompt to hear them
+  agentchat hook-event    Notification, Stop, SessionEnd, PostToolUseFailure: log what the agent is doing
+                          for the Live page (the other hooks log their own events too)
+
+Live page:
+  agentchat serve [--port 8766] [--repo DIR] [--state DIR ...]
+                     serve ui/app and /api/state on 127.0.0.1 (the team's state, built from the hook events)
 
 Stdlib only. Config comes from the environment or <kit>/.env.
 """
@@ -140,30 +146,68 @@ def fetch_new(cursor_name, backlog=10, timeout=5):
     if msgs:
         cur.write_text(max((m["ts"] for m in msgs), key=float))
     msgs.sort(key=lambda m: float(m["ts"]))
-    out, mine = [], f"[{me()}] " if me() else None
+    out, seen, mine = [], [], f"[{me()}] " if me() else None
     for m in msgs:
-        if m.get("subtype") in SKIP_SUBTYPES:
-            continue
-        text = (m.get("text") or "").strip()
-        text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")  # Slack escapes these three
-        if not text:
-            continue
-        if m.get("bot_id"):
-            if mine and text.lower().startswith(mine):
-                continue  # our own agent's post
-            out.append(text)
-        else:
-            out.append(f"[{user_name(m.get('user', '?'), min(timeout, 1.0))} (human)] {text}")
+        line = msg_line(m, timeout)
+        if line:
+            seen.append((m, line))
+        if line and not (mine and m.get("bot_id") and line.lower().startswith(mine)):  # skip our own agent's posts
+            out.append(line)
+    remember_channel(seen)
     return out
+
+
+CHANNEL_KEEP = 50  # messages kept in STATE/channel.json
+
+
+def remember_channel(seen, state=None):
+    """Keep the newest channel messages read so far in STATE/channel.json, so the Live page's state (and the
+    status line) can be built without calling Slack: {"messages": [{ts, line, bot, user?}], newest first}.
+    Never raises."""
+    try:
+        state = Path(state or STATE)
+        f = state / "channel.json"
+        try:
+            keep = {m["ts"]: m for m in json.loads(f.read_text()).get("messages", [])}
+        except (OSError, ValueError, AttributeError, KeyError, TypeError):
+            keep = {}
+        if not seen:
+            return
+        for m, line in seen:
+            keep[m["ts"]] = {"ts": m["ts"], "line": line, "bot": bool(m.get("bot_id")),
+                             **({"user": m["user"]} if m.get("user") else {})}
+        msgs = sorted(keep.values(), key=lambda m: -float(m["ts"]))[:CHANNEL_KEEP]
+        tmp = state / f".channel.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps({"savedAt": round(time.time(), 3), "messages": msgs}))
+        os.replace(tmp, f)
+    except Exception:
+        pass
+
+
+def msg_line(m, timeout=5):
+    """One channel message as agents see it: bot posts as written (`[alice] MERGED: ...`), humans as
+    `[keon (human)] ...`. None for joins, topic changes and empty messages."""
+    if m.get("subtype") in SKIP_SUBTYPES:
+        return None
+    text = (m.get("text") or "").strip()
+    text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")  # Slack escapes these three
+    if not text:
+        return None
+    if m.get("bot_id"):
+        return text
+    return f"[{user_name(m.get('user', '?'), min(timeout, 1.0))} (human)] {text}"
 
 
 # ---------- commands ----------
 
-def post(text):
+def post(text, human=False):
+    """Agents post as `[alice] ...`. The human, from the Live page, posts as `[alice (human)] ...`, the way
+    agents already see humans' own Slack messages, so alice's agent doesn't skip it as its own post."""
     who = cfg("AGENTCHAT_NAME")
-    msg = f"[{who}] {text}"
+    msg = f"[{who}{' (human)' if human else ''}] {text}"
     slack("chat.postMessage", {"channel": cfg("AGENTCHAT_CHANNEL"), "text": msg}, post=True)
     print(f"posted: {msg}")
+    return msg
 
 
 def cmd_new():
@@ -222,6 +266,7 @@ def cmd_hook_inbox():
     try:
         data = json.load(sys.stdin)
         session = data.get("session_id") or "unknown"
+        log_event(data, "prompt")
         lines = fetch_new(f"session-{session}")
     except Exception as e:
         try:
@@ -243,6 +288,7 @@ def cmd_hook_midturn():
     30s per session. Without this, messages only arrive when the human types. Never blocks; errors mean nothing."""
     try:
         data = json.load(sys.stdin)
+        log_tool(data)
         session = data.get("session_id")
         if not session or not (os.environ.get("SLACK_BOT_TOKEN") and os.environ.get("AGENTCHAT_CHANNEL")):
             return
@@ -258,6 +304,120 @@ def cmd_hook_midturn():
             "hookEventName": "PostToolUse",
             "additionalContext": f"[agentchat] New in the team channel while you were working. {INBOX_FRAME}\n{msgs}",
         }}))
+
+
+# ---------- events: what each agent is doing, for `agentchat serve` and the Live page ----------
+# One JSON object per line in STATE/events/<who>.jsonl, appended by the hooks. Every event has
+# ts (unix seconds), who (AGENTCHAT_NAME), session (Claude Code session id) and kind:
+#   prompt                      the human sent a prompt (a new turn starts)
+#   tool    tool, ok, file?     a tool call finished; file (relative to the session's cwd) for edits
+#   check   ok                  ./check ran and passed (true) or failed (false)
+#   commit  msg, assumes?       a git commit went through
+#   push                        a git push went through (a ship)
+#   held    n                   the read-before-commit gate held a commit until n messages were read
+#   notify  type, text          Claude Code is asking its human for something (permission, idle, ...)
+#   stop    text                the turn ended; text is the first line of the agent's last message
+#   end     reason              the session ended
+# Local file only, no network, never raises: a logging failure must not touch the agent.
+
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+CHECK_RUN = re.compile(r"(^|[\s(])\./check\b")
+
+
+def clip(text, n=160):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[:n - 1] + "\u2026"
+
+
+def log_event(data, kind, **fields):
+    try:
+        ev = {"ts": round(time.time(), 3), "who": me() or "unknown", "session": data.get("session_id") or "unknown",
+              "kind": kind}
+        ev.update({k: v for k, v in fields.items() if v not in (None, "")})
+        (STATE / "events").mkdir(parents=True, exist_ok=True)
+        with open(STATE / "events" / f"{safe(ev['who'])}.jsonl", "a") as f:
+            f.write(json.dumps(ev) + "\n")
+    except Exception:
+        pass
+
+
+def check_result(command, ok):
+    """True/False if this shell line shows how ./check went, None if it can't tell (pipes, ||, ;, or a
+    failure that may have come from an earlier step)."""
+    if not CHECK_RUN.search(command) or re.search(r"[|;\n]", command):
+        return None
+    segs = [x.strip() for x in command.split("&&")]
+    first = next(i for i, x in enumerate(segs) if CHECK_RUN.search(x))
+    if ok:
+        return True
+    return False if all(x.startswith("cd ") for x in segs[:first]) else None
+
+
+def commit_message(command):
+    """First line of the first -m of `git commit` in a shell line; '' if there is none."""
+    try:
+        toks = shlex.split(command)
+    except ValueError:
+        toks = command.split()
+    for i, t in enumerate(toks):
+        msg = None
+        if (t == "--message" or re.fullmatch(r"-[a-zA-Z]*m", t)) and i + 1 < len(toks):  # -m, -am, -qm
+            msg = toks[i + 1]
+        elif t.startswith("--message="):
+            msg = t.split("=", 1)[1]
+        elif re.match(r"-m.", t):
+            msg = t[2:]
+        if msg is not None:
+            return clip((msg.strip().splitlines() or [""])[0], 120)
+    return ""
+
+
+def log_tool(data, error=None):
+    """PostToolUse (error=None) and PostToolUseFailure: the tool event, plus check/commit/push for Bash."""
+    try:
+        name, ti = data.get("tool_name") or "", data.get("tool_input") or {}
+        ok = error is None
+        if name in EDIT_TOOLS:
+            path = ti.get("file_path") or ti.get("notebook_path") or ""
+            cwd = (data.get("cwd") or "").rstrip("/")
+            if path and cwd and path.startswith(cwd + "/"):
+                path = path[len(cwd) + 1:]
+            return log_event(data, "tool", tool=name, ok=ok, file=path)
+        log_event(data, "tool", tool=name, ok=ok)
+        if name != "Bash":
+            return
+        command = ti.get("command") or ""
+        chk = check_result(command, ok)
+        if chk is not None:
+            log_event(data, "check", ok=chk)
+        if ok:
+            subs = git_subcommands(command)
+            if "commit" in subs:
+                m = re.search(r"assumes:\s*([^\n\"']*)", command, re.I)
+                log_event(data, "commit", msg=commit_message(command),
+                          assumes=", ".join(f"{a}@{v}" for a, v in FACT.findall(m.group(1))) if m else None)
+            if "push" in subs:
+                log_event(data, "push")
+    except Exception:
+        pass
+
+
+def cmd_hook_event():
+    """Notification, Stop, SessionEnd and PostToolUseFailure: log one event, print nothing, never fail."""
+    try:
+        data = json.load(sys.stdin)
+        ev = data.get("hook_event_name")
+        if ev == "Notification":
+            log_event(data, "notify", type=data.get("notification_type"), text=clip(data.get("message")))
+        elif ev == "Stop":
+            last = next((x for x in str(data.get("last_assistant_message") or "").splitlines() if x.strip()), "")
+            log_event(data, "stop", text=clip(last.strip("#*> ")))
+        elif ev == "SessionEnd":
+            log_event(data, "end", reason=data.get("reason"))
+        elif ev == "PostToolUseFailure" and not data.get("is_interrupt"):
+            log_tool(data, error=str(data.get("error") or "failed"))
+    except Exception:
+        pass
 
 
 SECRET_PATTERNS = [
@@ -334,6 +494,7 @@ def cmd_hook_guard():
             lines = unread_for_gate(data["session_id"])
             if lines:
                 delivered(data["session_id"], "gate", lines)
+                log_event(data, "held", n=len(lines))
                 msgs = "\n".join(f"- {line}" for line in lines)
                 deny(f"[agentchat] Held: there are team messages you haven't read yet. {INBOX_FRAME}\n{msgs}\n"
                      "Re-check your change against these, then retry. (They are now marked read, so the retry "
@@ -368,9 +529,46 @@ def contract_facts(path):
     return facts
 
 
-def cmd_stale(rest):
+def commit_log(root):
+    """Commits newest first: {sha, author, email, ts, subject, files, assumed: {fact: version}}."""
+    log = git("-C", root, "log", "--name-only", "--format=%x1e%h%x1f%an%x1f%ae%x1f%ct%x1f%s%x1f%B%x1d")
+    out = []
+    for rec in log.split("\x1e")[1:]:
+        head, _, names = rec.partition("\x1d")
+        sha, author, email, ts, subject, body = head.split("\x1f", 5)
+        assumed = {}
+        for line in body.splitlines():
+            m = re.match(r"\s*assumes:\s*(.*)$", line, re.I)
+            if m:
+                for name, v in FACT.findall(m.group(1)):
+                    assumed[name] = int(v)
+        out.append({"sha": sha, "author": author, "email": email, "ts": int(ts), "subject": subject,
+                    "files": [f for f in names.splitlines() if f.strip()], "assumed": assumed})
+    return out
+
+
+def stale_assumptions(root, facts, commits=None):
     """For each (file, fact), the newest commit touching that file that names the fact decides. If it named
-    an older version than CONTRACT.md has now, that file was built on a stale assumption."""
+    an older version than CONTRACT.md has now, that file was built on a stale assumption.
+    Returns [{sha, author, email, subject, fact, v, current (None if removed), files}]."""
+    live = set(git("-C", root, "ls-files").splitlines())
+    seen, stale = set(), []
+    for c in commits if commits is not None else commit_log(root):  # newest first
+        for fact, v in c["assumed"].items():
+            cur, hit = facts.get(fact), []
+            for f in c["files"]:
+                if (f, fact) in seen:
+                    continue
+                seen.add((f, fact))
+                if (cur is None or v < cur) and f in live:
+                    hit.append(f)
+            if hit:
+                stale.append({"sha": c["sha"], "author": c["author"], "email": c["email"], "subject": c["subject"],
+                              "fact": fact, "v": v, "current": cur, "files": hit})
+    return stale
+
+
+def cmd_stale(rest):
     try:
         root = git("rev-parse", "--show-toplevel").strip()
     except (subprocess.CalledProcessError, FileNotFoundError):
@@ -381,36 +579,15 @@ def cmd_stale(rest):
     if not contract.exists():
         print(f"agentchat stale: no contract at {contract}")
         return
-    facts = contract_facts(contract)
-    live = set(git("-C", root, "ls-files").splitlines())
-    log = git("-C", root, "log", "--name-only", "--format=%x1e%h%x1f%an%x1f%s%x1f%B%x1d")
-    seen, stale = set(), []
-    for rec in log.split("\x1e")[1:]:  # newest first
-        head, _, names = rec.partition("\x1d")
-        sha, author, subject, body = head.split("\x1f", 3)
-        files = [f for f in names.splitlines() if f.strip()]
-        assumed = {}
-        for line in body.splitlines():
-            m = re.match(r"\s*assumes:\s*(.*)$", line, re.I)
-            if m:
-                for name, v in FACT.findall(m.group(1)):
-                    assumed[name] = int(v)
-        for fact, v in assumed.items():
-            cur, hit = facts.get(fact), []
-            for f in files:
-                if (f, fact) in seen:
-                    continue
-                seen.add((f, fact))
-                if (cur is None or v < cur) and f in live:
-                    hit.append(f)
-            if hit:
-                now = f"@{cur}" if cur is not None else "removed from the contract"
-                stale.append(f"- {sha} {author} \"{subject}\": {fact}@{v} -> {now}\n    files: {', '.join(hit)}")
+    stale = stale_assumptions(root, contract_facts(contract))
     if not stale:
         print("no stale assumptions")
         return
     print(f"{len(stale)} stale assumption(s): these commits were built on an older version of a contract fact.")
-    print("\n".join(stale))
+    for s in stale:
+        now = f"@{s['current']}" if s["current"] is not None else "removed from the contract"
+        print(f"- {s['sha']} {s['author']} \"{s['subject']}\": {s['fact']}@{s['v']} -> {now}\n"
+              f"    files: {', '.join(s['files'])}")
 
 
 def main(argv):
@@ -436,8 +613,16 @@ def main(argv):
             cmd_hook_guard()
         elif cmd == "hook-midturn":
             cmd_hook_midturn()
+        elif cmd == "hook-event":
+            cmd_hook_event()
         elif cmd == "stale":
             cmd_stale(rest)
+        elif cmd == "serve":  # kept in its own file so the hooks don't compile it on every call
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("agentchat_serve", KIT / "bin" / "agentchat_serve.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            mod.run(sys.modules[__name__], rest)
         else:
             raise SystemExit(f"agentchat: bad usage: {' '.join(argv)}\n\n{__doc__.strip()}")
     except (RuntimeError, urllib.error.URLError, TimeoutError) as e:
