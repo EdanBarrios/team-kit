@@ -128,7 +128,7 @@ run alice 'Run exactly this shell command and nothing else: printenv AGENTCHAT_C
 if grep -q "$AGENTCHAT_CHANNEL" "$T/alice.jsonl"; then pass "agents use the test channel"
 else echo "FAIL agents don't see the test channel; stopping before anything is posted"; exit 1; fi
 
-agentchat merged "e2e: test run started in $T" >/dev/null 2>&1 || true   # gives bob's inbox a cursor
+AGENTCHAT_NAME=e2e agentchat merged "e2e: test run started in $T" >/dev/null 2>&1 || true   # gives bob's inbox a cursor; named so it posts even without the kit's .env
 
 cat > "$T/wait-turn" <<EOF
 #!/bin/sh
@@ -179,7 +179,7 @@ assert {"alice", "bob"} <= set(P), list(P)
 for n in ("alice", "bob"):
     assert P[n]["state"] == "waiting" and P[n]["turns"] >= 1, P[n]
 e = [e for e in t["edges"] if e["fact"] == "results.score"][0]
-assert e["version"] == 2 and "bob" in e["readBy"], e
+assert e["version"] == 2 and {"alice", "bob"} <= set(e["readBy"]) and not e.get("inFlight"), e
 PY
 kill "$LIVE" 2>/dev/null || true
 echo; echo "transcripts: $T/alice.jsonl $T/bob.jsonl"

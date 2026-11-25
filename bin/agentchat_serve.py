@@ -263,8 +263,8 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None)
         p["notReadBy"] = [n for n in names if n not in rb and not (n == p["who"] and not p.get("human"))]
         posts.append(p)
     fact_post = {}
-    for p in posts:  # newest post per fact@version
-        if p.get("fact"):
+    for p in posts:  # newest `contract` post per fact@version (other posts may only mention the fact)
+        if p.get("fact") and p["kind"] == "contract":
             fact_post.setdefault(p["fact"], p)
 
     # current files and collisions
