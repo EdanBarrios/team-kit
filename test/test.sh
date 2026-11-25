@@ -96,4 +96,94 @@ echo b2 > orch.py; cm keon "orch: read score as 0-100" "results.score@2, sandbox
 "$AC" stale --contract "$R/CONTRACT.md" >/dev/null && pass "stale: --contract path works" || fail "stale: --contract path works"
 cd "$KIT"
 grep -q '"via": "midturn"' "$AGENTCHAT_STATE/deliveries.jsonl" && grep -q '"via": "gate"' "$AGENTCHAT_STATE/deliveries.jsonl" && grep -q '"via": "inbox"' "$AGENTCHAT_STATE/deliveries.jsonl" && pass "read receipts logged for inbox, mid-turn and gate" || fail "read receipts logged for inbox, mid-turn and gate"
+
+# Live page events: each hook appends what the agent is doing to STATE/events/<who>.jsonl (local, fail-open)
+python3 -I -c "import json,sys; h=json.load(open(sys.argv[1]))['hooks']; assert all(len(h[e])==1 and 'hook-event' in h[e][0]['hooks'][0]['command'] for e in ('Notification','Stop','SessionEnd','PostToolUseFailure'))" "$P/.claude/settings.local.json" && pass "install wires the event hooks" || fail "install wires the event hooks"
+PORT2=$((PORT + 1)); python3 -I "$KIT/test/fake_slack.py" "$PORT2" & SRV2=$!; SRV3=""; sleep 0.5
+trap 'kill $SRV $SRV2 $SRV3 2>/dev/null; wait $SRV $SRV2 $SRV3 2>/dev/null || true; rm -rf "$T"' EXIT
+L="$T/live"; ES="$T/evstate"
+hk() { AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME="$1" "$AC" "$2"; }  # channel is empty during these
+j() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s",%s}' "$1" "$L" "$2" "$3"; }
+OUT=$(j a1 UserPromptSubmit '"prompt":"make the score 0-100"' | hk alice hook-inbox; j a1 PostToolUse '"tool_name":"Edit","tool_input":{"file_path":"'"$L"'/scorer/score.py"}' | hk alice hook-midturn)
+[ -z "$OUT" ] && grep -q '"kind": "prompt"' "$ES/events/alice.jsonl" && grep -q '"file": "scorer/score.py"' "$ES/events/alice.jsonl" && pass "events: prompt and edited file (relative to the repo)" || fail "events: prompt and edited file (relative to the repo)"
+j a1 PostToolUse '"tool_name":"Bash","tool_input":{"command":"./check && git commit -qm \"scorer: 0-100\" -m \"Assumes: results.score@2\" && git push origin HEAD:main"}' | hk alice hook-midturn
+python3 -I -c "
+import json,sys; ev=[json.loads(l) for l in open(sys.argv[1])]; k={e['kind']:e for e in ev}
+assert k['check']['ok'] is True and k['commit']['msg']=='scorer: 0-100' and k['commit']['assumes']=='results.score@2' and 'push' in k" "$ES/events/alice.jsonl" && pass "events: check, commit (with Assumes) and push from one Bash call" || fail "events: check, commit (with Assumes) and push from one Bash call"
+j b1 UserPromptSubmit '"prompt":"x"' | hk bob hook-inbox
+j b1 PostToolUse '"tool_name":"Edit","tool_input":{"file_path":"'"$L"'/web/render.py"}' | hk bob hook-midturn
+OUT=$(j b1 PostToolUseFailure '"tool_name":"Bash","tool_input":{"command":"./check"},"error":"Exit code 1"' | hk bob hook-event)
+[ -z "$OUT" ] && grep -q '"kind": "check", "ok": false' "$ES/events/bob.jsonl" && pass "events: a failing ./check (PostToolUseFailure)" || fail "events: a failing ./check (PostToolUseFailure)"
+j b9 PostToolUseFailure '"tool_name":"Bash","tool_input":{"command":"git pull && ./check"},"error":"Exit code 1"' | hk zed hook-event
+j b9 PostToolUse '"tool_name":"Bash","tool_input":{"command":"./check | tail -5"}' | hk zed hook-midturn
+! grep -q '"kind": "check"' "$ES/events/zed.jsonl" && pass "events: no check result when the shell line can't tell" || fail "events: no check result when the shell line can't tell"
+j a1 PostToolUse '"tool_name":"Edit","tool_input":{"file_path":"'"$L"'/web/render.py"}' | hk alice hook-midturn
+OUT=$(j a1 Notification '"message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"' | hk alice hook-event; j z1 Stop '"last_assistant_message":"## Done\nShipped it."' | hk zed hook-event; j z1 SessionEnd '"reason":"other"' | hk zed hook-event)
+[ -z "$OUT" ] && grep -q '"kind": "notify", "type": "permission_prompt"' "$ES/events/alice.jsonl" && grep -q '"kind": "stop", "text": "Done"' "$ES/events/zed.jsonl" && grep -q '"kind": "end"' "$ES/events/zed.jsonl" && pass "events: permission ask, end of turn, end of session" || fail "events: permission ask, end of turn, end of session"
+touch "$T/notadir"; OUT=$(for h in hook-event hook-midturn hook-inbox; do j f1 PostToolUseFailure '"tool_name":"Bash","tool_input":{"command":"./check"},"error":"x"' | AGENTCHAT_STATE="$T/notadir" AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_NAME=bob "$AC" $h; echo "rc=$?"; done; echo 'not json' | AGENTCHAT_STATE="$T/notadir" "$AC" hook-event; echo "rc=$?")
+[ "$(echo $OUT)" = "rc=0 rc=0 rc=0 rc=0" ] && pass "event hooks fail open: unwritable spool or bad input, exit 0, no output" || fail "event hooks fail open: $OUT"
+S=$(python3 -c 'import time;print(time.time())'); for i in 1 2 3 4 5; do j s1 Stop '"last_assistant_message":"x"' | AGENTCHAT_API=http://10.255.255.1 SLACK_BOT_TOKEN=x AGENTCHAT_CHANNEL=C1 AGENTCHAT_STATE="$T/fast" AGENTCHAT_NAME=bob "$AC" hook-event; done
+python3 -c "import sys,time; sys.exit(0 if (time.time()-$S)/5 < 2 else 1)" && [ "$(wc -l < "$T/fast/events/bob.jsonl")" -eq 5 ] && pass "event hook never waits on the network (Slack unreachable)" || fail "event hook never waits on the network (Slack unreachable)"
+
+# agentchat serve: /api/state in the shape of ui/app/sample.js, from a fixture spool, repo and channel
+git init -q "$L"; cd "$L"; git config user.email t@t; git config user.name tester; mkdir -p scorer web
+printf '# Contract\n## Owners\n| Path | Owner | What it does |\n|---|---|---|\n| `scorer/` | alice | Computes the score |\n| `web/` | bob | Renders the score |\n| `src/<area>/` | <name> | |\n## Interfaces\n### results.score@1: scorer → web\n' > CONTRACT.md
+echo a > scorer/score.py; echo b > web/render.py; cm bob "web: render" "results.score@1"
+sed -i.bak 's/results.score@1/results.score@2/' CONTRACT.md && rm CONTRACT.md.bak; echo a2 > scorer/score.py; cm alice "scorer: 0-100" "results.score@2"
+cd "$KIT"
+AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_NAME=alice "$AC" contract "results.score@2: score is 0-100" >/dev/null
+AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_NAME=bob "$AC" blocked alice "is 100 the max?" >/dev/null
+LP=$((PORT + 2)); export AGENTCHAT_DEADLINE=23:59
+AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=alice "$AC" serve --port $LP --repo "$L" --state "$ES" >/dev/null 2>&1 & SRV3=$!
+for i in $(seq 1 50); do curl -sf "http://127.0.0.1:$LP/api/state" >/dev/null && break; sleep 0.1; done
+curl -sf "http://127.0.0.1:$LP/api/state" > "$T/state.json" && python3 -I "$KIT/test/check_state.py" "$T/state.json" && pass "/api/state has the sample.js TEAM shape" || fail "/api/state has the sample.js TEAM shape"
+python3 -I - "$T/state.json" <<'PY' && pass "/api/state: states, collision, stale, unread fact, needs" || fail "/api/state: states, collision, stale, unread fact, needs"
+import json, sys
+t = json.load(open(sys.argv[1])); P = {p["id"]: p for p in t["people"]}
+a, b = P["alice"], P["bob"]
+assert set(P) == {"alice", "bob", "zed"}, P.keys()
+assert a["state"] == "waiting" and "permission to use Bash" in a["summary"] and a["turns"] == 1, a
+assert b["state"] == "failing" and b["summary"].startswith("./check failing"), b
+assert P["zed"]["stateText"] == "Session ended"
+assert {"path": "web/render.py", "collision": "bob"} in a["files"] and a["flag"]["kind"] == "collision", a
+assert "scorer/score.py" not in [f["path"] for f in a["files"]]  # pushed, so no longer current
+assert {"fact": "results.score", "v": 1, "current": 2, "status": "unread"} in b["assumes"], b["assumes"]
+assert {"fact": "results.score", "v": 2, "current": 2, "status": "current"} in a["assumes"], a["assumes"]
+A = {x["id"]: x for x in t["areas"]}
+assert set(A) == {"scorer", "web"} and A["web"]["owner"] == "bob" and A["web"]["collision"] == "web/render.py"
+assert sorted(A["web"]["agents"]) == ["alice", "bob"] and A["web"]["check"] == "failing" and A["scorer"]["lastPush"]
+e = t["edges"][0]
+assert (e["fact"], e["version"], e["from"], e["to"]) == ("results.score", 2, "scorer", "web"), e
+assert e["stale"] and "web/render.py" in e["staleNote"] and e["inFlight"] and e["notReadBy"] == ["bob", "zed"] and e["readBy"] == ["alice"], e
+K = {n["kind"]: n for n in t["needs"]}
+assert K["approve"]["for"] == "alice" and K["stale"]["for"] == "bob" and "web/render.py" in K["stale"]["title"], K
+assert K["blocked"]["for"] == "alice" and K["blocked"]["from"] == "bob" and "is 100 the max?" in K["blocked"]["title"], K
+assert [p["kind"] for p in t["posts"]] == ["blocked", "contract"] and t["posts"][1]["fact"] == "results.score@2"
+assert t["timeLeft"]["h"] >= 0 and t["source"] == "live"
+PY
+echo '{"session_id":"b2"}' | AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=bob "$AC" hook-inbox >/dev/null
+sleep 0.1; curl -s "http://127.0.0.1:$LP/api/state" | python3 -I -c "
+import json,sys; t=json.load(sys.stdin); e=t['edges'][0]; b=[p for p in t['people'] if p['id']=='bob'][0]
+assert 'bob' in e['readBy'] and {'fact':'results.score','v':1,'current':2,'status':'stale'} in b['assumes'], (e, b['assumes'])" && pass "/api/state: read receipts move once bob's agent reads the change" || fail "/api/state: read receipts move once bob's agent reads the change"
+lsof -nP -iTCP:$LP -sTCP:LISTEN 2>/dev/null | grep -q "127.0.0.1:$LP" && ! lsof -nP -iTCP:$LP -sTCP:LISTEN 2>/dev/null | grep -q "\*:$LP" && pass "serve listens on 127.0.0.1 only" || fail "serve listens on 127.0.0.1 only"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$LP/api/state")" = 403 ] && pass "serve refuses other Host names (DNS rebinding)" || fail "serve refuses other Host names (DNS rebinding)"
+curl -sf "http://127.0.0.1:$LP/" | grep -q 'sample.js' && curl -sf "http://127.0.0.1:$LP/feed.js" | grep -q 'team:update' && pass "serve serves ui/app" || fail "serve serves ui/app"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -d 'text=hi' "http://127.0.0.1:$LP/api/post")" = 415 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' -H 'Content-Type: application/json' -d '{"text":"hi"}' "http://127.0.0.1:$LP/api/post")" = 403 ] && pass "post refuses form posts and other origins" || fail "post refuses form posts and other origins"
+curl -sf -H 'Content-Type: application/json' -d '{"text":"OK to ship"}' "http://127.0.0.1:$LP/api/post" | grep -q '"posted": "\[alice (human)\] OK to ship"' && OUT=$(echo '{"session_id":"a9"}' | AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=alice "$AC" hook-inbox) && echo "$OUT" | grep -q "\[alice (human)\] OK to ship" && pass "post from the page reaches the channel as the human, and their own agent sees it" || fail "post from the page reaches the channel as the human, and their own agent sees it"
+python3 -I - "$KIT" "$ES" "$L" <<'PY' && pass "team.json snapshot; local_team() builds TEAM without Slack; need ids are stable" || fail "team.json snapshot; local_team() builds TEAM without Slack; need ids are stable"
+import importlib.util, json, os, sys
+kit, es, repo = sys.argv[1:]
+snap = json.load(open(f"{es}/team.json"))
+assert snap["builtAt"] > 0 and snap["source"] == "live"
+os.environ.update(AGENTCHAT_API="http://127.0.0.1:1", AGENTCHAT_ENV_FILE="/nonexistent")  # Slack is down
+spec = importlib.util.spec_from_file_location("serve", f"{kit}/bin/agentchat_serve.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+t1, t2 = m.local_team(repo=repo, states=[es]), m.local_team(repo=repo, states=[es])
+assert t1["posts"][0]["text"] == "OK to ship" and t1["posts"][0].get("human"), t1["posts"][0]
+ids = lambda t: {n["id"]: n["for"] for n in t["needs"]}
+assert ids(t1) == ids(t2) and len(ids(t1)) == len(t1["needs"]), (ids(t1), ids(t2))
+# the stale need is the same need in the served snapshot and here; alice's prompt (her inbox read) ended her
+# wait, and her post answered bob's question, so those two are gone
+assert [k for k in ids(snap) if k.startswith("stale-")] == list(ids(t1)) and len(ids(t1)) == 1, (ids(snap), ids(t1))
+PY
 echo "all passed"

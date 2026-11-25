@@ -167,5 +167,20 @@ git log --format=%B --author=alice | grep -q 'Assumes:' && pass "alice's commit 
 OUT=$(python3 demo.py 2>&1 || true); [ "$OUT" = "score: 67%" ] && pass "demo integrates: $OUT" || fail "demo output is '$OUT' (want 'score: 67%')"
 agentchat stale | grep -q 'no stale assumptions' && pass "no stale assumptions left" || { fail "stale assumptions remain"; agentchat stale; }
 ./check >/dev/null && pass "./check passes on main" || fail "./check fails on main"
+
+say "Live page: /api/state built from this run's hook events"
+LP=$((20000 + RANDOM % 20000))
+agentchat serve --port "$LP" --repo "$T/final" --state "$AGENTCHAT_STATE" >"$T/serve.log" 2>&1 & LIVE=$!
+for i in $(seq 1 50); do curl -sf "http://127.0.0.1:$LP/api/state" >"$T/state.json" && break; sleep 0.2; done
+python3 -I - "$T/state.json" <<'PY' && pass "/api/state: alice and bob are waiting on their humans, bob read results.score@2" || fail "/api/state is wrong (see $T/state.json)"
+import json, sys
+t = json.load(open(sys.argv[1])); P = {p["id"]: p for p in t["people"]}
+assert {"alice", "bob"} <= set(P), list(P)
+for n in ("alice", "bob"):
+    assert P[n]["state"] == "waiting" and P[n]["turns"] >= 1, P[n]
+e = [e for e in t["edges"] if e["fact"] == "results.score"][0]
+assert e["version"] == 2 and "bob" in e["readBy"], e
+PY
+kill "$LIVE" 2>/dev/null || true
 echo; echo "transcripts: $T/alice.jsonl $T/bob.jsonl"
 [ "$FAILED" = 0 ] && echo "all passed" || { echo "some checks failed"; exit 1; }

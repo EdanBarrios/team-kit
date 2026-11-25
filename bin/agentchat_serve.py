@@ -1,0 +1,648 @@
+"""agentchat serve: the Live page's local backend. Loaded by `agentchat serve`, not run on its own.
+
+GET  /api/state   the team as JSON, in the shape of ui/app/sample.js (window.TEAM), built from the hook
+                  event spool (STATE/events/*.jsonl), read receipts (STATE/deliveries.jsonl), CONTRACT.md,
+                  the repo's git log and the team channel. Nothing is made up: what we can't know is left
+                  empty or out.
+POST /api/post    {"text": "..."} posts to the channel as this machine's human, `[name (human)] ...`.
+anything else     static files from ui/app/.
+
+Every build is also saved as STATE/team.json (with builtAt). local_team() builds the same object from local
+files only (no Slack: the channel as the hooks or serve last read it, in STATE/channel.json), for the status
+line and notifier. Needs keep the same id across builds.
+
+Bound to 127.0.0.1, and requests must name 127.0.0.1 or localhost as their Host, so other machines and
+other websites (DNS rebinding) can't read the state or post. Stdlib only.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+POSTS_EVERY = 10          # seconds between channel reads
+POSTS_LIMIT = 20          # newest channel messages shown
+FILES_WINDOW = 3 * 3600   # edits older than this aren't "current files"
+WAITING_NOTES = {"permission_prompt", "idle_prompt", "elicitation_dialog", "elicitation_url_dialog",
+                 "agent_needs_input"}
+READ_TOOLS = {"Read", "Grep", "Glob", "LS", "NotebookRead"}
+POST_KINDS = [(re.compile(r"MERGED:\s*(.*)", re.S), "merged", "Shipped {}"),
+              (re.compile(r"CONTRACT CHANGE:\s*(.*)", re.S), "contract", "{}"),
+              (re.compile(r"BLOCKED on ([\w.-]+):\s*(.*)", re.S), "blocked", "Blocked on {}: {}"),
+              (re.compile(r"TOUCHED ([\w.-]+)'s area:\s*(.*)", re.S), "touched", "Touched {}'s area: {}")]
+
+
+# ---------- small helpers ----------
+
+def clock(ts):
+    d = datetime.fromtimestamp(ts)
+    return f"{d.hour % 12 or 12}:{d.minute:02d} {'AM' if d.hour < 12 else 'PM'}"
+
+
+def span(seconds):
+    m = int(max(0, seconds) // 60)
+    if m < 1:
+        return "now"
+    if m >= 48 * 60:
+        return f"{m // 1440} days"
+    return f"{m} min" if m < 60 else f"{m // 60} h" + (f" {m % 60} min" if m % 60 else "")
+
+
+def ago(ts, now):
+    s = span(now - ts)
+    return "just now" if s == "now" else f"{s} ago"
+
+
+class Spool:
+    """Reads JSONL files incrementally: only the bytes appended since the last read are parsed."""
+
+    def __init__(self):
+        self.files = {}  # path -> (offset, [records])
+
+    def read(self, path):
+        off, recs = self.files.get(path, (0, []))
+        try:
+            size = path.stat().st_size
+            if size < off:  # truncated or replaced: start over
+                off, recs = 0, []
+            if size > off:
+                with open(path, "rb") as f:
+                    f.seek(off)
+                    chunk = f.read(size - off)
+                end = chunk.rfind(b"\n") + 1  # leave a half-written last line for next time
+                for line in chunk[:end].splitlines():
+                    try:
+                        r = json.loads(line)
+                        if isinstance(r, dict):
+                            recs.append(r)
+                    except ValueError:
+                        pass
+                off += end
+        except OSError:
+            return recs
+        self.files[path] = (off, recs)
+        return recs
+
+
+# ---------- inputs ----------
+
+def owners_table(text):
+    """Rows of the Owners table in CONTRACT.md: [{path, owner, what}], skipping template placeholders."""
+    rows, inside = [], False
+    for line in text.splitlines():
+        if re.match(r"#{1,6}\s", line):
+            inside = bool(re.match(r"#{1,6}\s+owners\b", line, re.I))
+            continue
+        if not inside or not line.strip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 2 or set(cells[0]) <= set("-: ") or cells[0].lower() == "path":
+            continue
+        path = cells[0].strip("` ")
+        if not path or "<" in path:
+            continue
+        owner = cells[1].strip("` ").lower()
+        rows.append({"path": path, "owner": "" if "<" in owner else owner,
+                     "what": cells[2] if len(cells) > 2 and "<" not in cells[2] else ""})
+    return rows
+
+
+def contract_edges(text):
+    """Facts from headings `### results.score@2: scorer -> web`: [{fact, version, ends: (a, b) or None}]."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"#{1,6}\s+([A-Za-z_][A-Za-z0-9_.-]*)@(\d+)\s*:?\s*(.*)$", line)
+        if not m:
+            continue
+        fact, v, rest = m.group(1), int(m.group(2)), m.group(3)
+        ends = re.split(r"\s*(?:→|->)\s*", rest.strip())
+        ends = (ends[0].strip("` ").lower(), ends[1].strip("` ").lower()) if len(ends) == 2 and all(ends) else None
+        if fact not in out or v > out[fact]["version"]:
+            out[fact] = {"fact": fact, "version": v, "ends": ends}
+    return list(out.values())
+
+
+def parse_post(m, line):
+    """A channel message -> a post (without id/readBy). `line` is how agents saw it (agentchat.msg_line)."""
+    who, human, body = "", not (m.get("bot_id") or m.get("bot")), line
+    hm = re.match(r"\[([^\]]+?)( \(human\))?\]\s*(.*)$", line, re.S)
+    if hm:
+        who, body = hm.group(1).strip().lower(), hm.group(3)
+        human = human or bool(hm.group(2))
+    post = {"who": who, "kind": "human" if human else "note", "text": body.strip()}
+    if human:
+        post["human"] = True
+    for rx, kind, fmt in POST_KINDS:
+        km = rx.match(body)
+        if km and not human:
+            post["kind"] = kind
+            post["text"] = fmt.format(*km.groups()).strip()
+            if kind == "blocked":
+                post["askedOf"] = km.group(1).lower()
+            if kind == "contract":
+                fm = re.match(r"([A-Za-z_][A-Za-z0-9_.-]*@\d+)\s*:\s*(.*)$", km.group(1), re.S)
+                if fm:
+                    post["fact"], post["text"] = fm.group(1), fm.group(2).strip()
+            break
+    if "fact" not in post:
+        fm = re.search(r"\b([A-Za-z_][A-Za-z0-9_.-]*\.[A-Za-z0-9_.-]+@\d+)\b", body)
+        if fm:
+            post["fact"] = fm.group(1)
+    return post
+
+
+def matches_author(person, author, email):
+    a = author.strip().lower()
+    return person in (a, a.split(" ")[0] if a else "", email.split("@")[0].lower())
+
+
+# ---------- the state ----------
+
+def person_state(evs):
+    """(state, since_ts, summary, last_waiting_event) from one person's events, oldest first."""
+    rel = [e for e in evs if not (e.get("kind") == "notify" and e.get("type") and e["type"] not in WAITING_NOTES)]
+    last = rel[-1]
+    waiting = lambda e: e.get("kind") in ("stop", "notify", "end")
+    if waiting(last):
+        i = len(rel) - 1
+        while i > 0 and waiting(rel[i - 1]):
+            i -= 1
+        if last.get("kind") == "end":
+            return "waiting", last["ts"], "Session ended", None
+        ask = next((e for e in reversed(rel) if e.get("kind") == "notify"), None) if last["kind"] == "notify" else last
+        text = (ask or {}).get("text") or "the turn ended"
+        return "waiting", rel[i]["ts"], f"Waiting for a human: {text}", ask
+    checks = [e for e in rel if e.get("kind") == "check"]
+    turn_start = next((e["ts"] for e in reversed(rel) if waiting(e)), None)
+    since = next((e["ts"] for e in rel if turn_start is None or e["ts"] > turn_start), last["ts"])
+    edits = [e for e in rel if e.get("file") and (turn_start is None or e["ts"] > turn_start)]
+    if checks and checks[-1].get("ok") is False:
+        first_fail = checks[-1]["ts"]
+        for c in reversed(checks):
+            if c.get("ok") is not False:
+                break
+            first_fail = c["ts"]
+        later = [e for e in edits if e["ts"] > checks[-1]["ts"]]
+        return "failing", first_fail, "./check failing" + (f". Editing {later[-1]['file']}" if later else ""), None
+    k, tool = last.get("kind"), last.get("tool")
+    commit = next((e for e in reversed(rel) if e.get("kind") == "commit"), None)
+    if k == "tool" and last.get("file"):
+        s = f"Editing {last['file']}"
+    elif k == "push":
+        s = f"Shipped: {commit['msg']}" if commit and commit.get("msg") else "Pushed"
+    elif k == "commit":
+        s = f"Committed: {last['msg']}" if last.get("msg") else "Committed"
+    elif k == "check":
+        s = "./check passing"
+    elif k == "held":
+        s = f"Commit held until it reads {last.get('n', 'new')} team message(s)"
+    elif edits:
+        s = f"Working on {edits[-1]['file']}"
+    elif k == "prompt":
+        s = "Starting a turn"
+    elif tool in READ_TOOLS:
+        s = "Reading the code"
+    elif tool == "Bash":
+        s = "Running shell commands"
+    elif tool in ("WebFetch", "WebSearch"):
+        s = "Reading the web"
+    elif tool in ("Task", "Agent"):
+        s = "Running a subagent"
+    else:
+        s = f"Using {tool}" if tool else "Working"
+    return "working", since, s, None
+
+
+def build_state(events, deliveries, repo, messages, now=None, name="", env=None):
+    """The TEAM object. events/deliveries: lists of dicts from the spool. repo: project root or None.
+    messages: [(slack message, line as agents saw it)], newest first."""
+    now = now or time.time()
+    env = env if env is not None else os.environ
+    warnings = []
+
+    # people and their events
+    by = {}
+    for e in sorted(events, key=lambda e: e.get("ts", 0)):
+        w = str(e.get("who") or "").lower()
+        if w and w != "unknown" and isinstance(e.get("ts"), (int, float)):
+            by.setdefault(w, []).append(e)
+    names = sorted(by)
+    read = {}  # who -> set of lines delivered to their agent
+    for d in deliveries:
+        w = str(d.get("who") or "").lower()
+        if w:
+            read.setdefault(w, set()).update(x for x in d.get("lines") or [] if isinstance(x, str))
+
+    # contract and git
+    contract_text, commits, stale, facts = "", [], [], {}
+    if repo:
+        cf = Path(repo) / "CONTRACT.md"
+        if cf.exists():
+            contract_text = cf.read_text(errors="replace")
+        try:
+            commits = AC.commit_log(repo)
+            if contract_text:
+                facts = AC.contract_facts(cf)
+                stale = AC.stale_assumptions(repo, facts, commits)
+        except (subprocess.CalledProcessError, OSError) as e:
+            warnings.append(f"git: {str(e)[:120]}")
+
+    # posts, newest first, with read receipts
+    posts = []
+    for m, line in messages[:POSTS_LIMIT]:
+        p = parse_post(m, line)
+        ts = float(m.get("ts", 0))
+        p = {"id": m.get("ts", ""), "ts": ts, "time": clock(ts), **p}
+        rb = [n for n in names if n == p["who"] and not p.get("human") or line in read.get(n, ())]
+        p["readBy"] = rb
+        p["notReadBy"] = [n for n in names if n not in rb and not (n == p["who"] and not p.get("human"))]
+        posts.append(p)
+    fact_post = {}
+    for p in posts:  # newest post per fact@version
+        if p.get("fact"):
+            fact_post.setdefault(p["fact"], p)
+
+    # current files and collisions
+    files = {}
+    for n in names:
+        last_push = max((e["ts"] for e in by[n] if e.get("kind") == "push"), default=0)
+        seen = []
+        for e in reversed(by[n]):
+            f = e.get("file")
+            if f and e["ts"] > last_push and now - e["ts"] < FILES_WINDOW and f not in seen:
+                seen.append(f)
+        files[n] = seen[:6]
+
+    def others_on(n, f):
+        return [o for o in names if o != n and f in files[o]]
+
+    people, needs = [], []
+    for i, n in enumerate(names):
+        evs = by[n]
+        state, since, summary, ask = person_state(evs)
+        flist = []
+        for f in files[n]:
+            o = others_on(n, f)
+            flist.append({"path": f, "collision": o[0]} if o else {"path": f})
+        # assumptions: their newest commit naming each fact, from the repo and from their own commit events
+        named = {}
+        for c in commits:  # newest first
+            if matches_author(n, c["author"], c["email"]):
+                for fact, v in c["assumed"].items():
+                    named.setdefault(fact, (c["ts"], v))
+        for e in evs:
+            if e.get("kind") == "commit" and e.get("assumes"):
+                for fact, v in AC.FACT.findall(e["assumes"]):
+                    if e["ts"] >= named.get(fact, (0, 0))[0]:
+                        named[fact] = (e["ts"], int(v))
+        assumes = []
+        for fact, (_, v) in sorted(named.items()):
+            cur = facts.get(fact)
+            status = "current"
+            if cur is None or v < cur:
+                p = fact_post.get(f"{fact}@{cur}")
+                status = "unread" if p and n in p["notReadBy"] else "stale"
+            assumes.append({"fact": fact, "v": v, "current": cur, "status": status})
+        unread = [p["id"] for p in posts if n in p["notReadBy"] and p["ts"] >= evs[0]["ts"]]
+        person = {"id": n, "name": n, "initial": n[:1].upper(), "color": i % 3 + 1, "state": state,
+                  "stateText": {"waiting": "Session ended" if summary == "Session ended" else f"Waiting on {n}",
+                                "working": "Working", "failing": "Check failing"}[state],
+                  "since": span(now - since), "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
+                  "summary": summary, "files": flist, "assumes": assumes, "unread": unread,
+                  "lastSeen": ago(evs[-1]["ts"], now)}
+        coll = next((x for x in flist if x.get("collision")), None)
+        unread_fact = next((a for a in assumes if a["status"] == "unread"), None)
+        if coll:
+            person["flag"] = {"kind": "collision",
+                              "text": f"Also editing {coll['path']}, where {coll['collision']}'s agent is working"}
+        elif unread_fact:
+            person["flag"] = {"kind": "unread",
+                              "text": f"Hasn't read {unread_fact['fact']}@{unread_fact['current']}"}
+        people.append(person)
+        if ask is not None:
+            perm = ask.get("kind") == "notify" and ask.get("type") == "permission_prompt"
+            # id from when the wait began, so it stays the same while the agent keeps waiting
+            need = {"id": f"wait-{n}-{int(since)}", "kind": "approve" if perm else "blocked", "for": n,
+                    "from": n, "age": span(now - ask["ts"]),
+                    "title": f"{n}'s agent needs permission" if perm else f"{n}'s agent is waiting for {n}",
+                    "action": "Approve" if perm else "Answer", "draft": ""}
+            if ask.get("text"):
+                need["detail"] = ask["text"]
+            if not perm:
+                need["placeholder"] = f"Answer {n}'s agent"
+            needs.append(need)
+
+    # areas
+    rows = owners_table(contract_text)
+    if not rows and repo:
+        try:
+            tops = sorted({f.split("/")[0] for f in AC.git("-C", repo, "ls-files").splitlines()
+                           if "/" in f and not f.startswith(".")})
+            rows = [{"path": t + "/", "owner": "", "what": ""} for t in tops]
+        except (subprocess.CalledProcessError, OSError):
+            pass
+    areas, area_of = [], {}
+    for r in rows:
+        path = r["path"] if r["path"].endswith("/") or "." in Path(r["path"]).name else r["path"] + "/"
+        aid = Path(path.rstrip("/")).name.lower() or path
+        under = lambda f, path=path: f == path or f.startswith(path) if path.endswith("/") else f == path
+        agents = [n for n in names if any(under(f) for f in files[n])]
+        coll = next((f for n in agents for f in files[n] if under(f) and others_on(n, f)), None)
+        results = [next((e["ok"] for e in reversed(by[n]) if e.get("kind") == "check"), None) for n in agents]
+        results = [x for x in results if x is not None]
+        last = next((c["ts"] for c in commits if any(under(f) for f in c["files"])), None)
+        a = {"id": aid, "path": path, "owner": r["owner"], "what": r["what"], "agents": agents,
+             "check": "failing" if False in results else "passing" if results else "none",
+             "lastPush": ago(last, now) if last else ""}
+        if coll:
+            a["collision"] = coll
+        areas.append(a)
+        for key in (aid, path.rstrip("/").lower(), r["owner"]):
+            if key:
+                area_of.setdefault(key, aid)
+
+    # edges: the contract's facts
+    edges = []
+    for f in contract_edges(contract_text):
+        e = {"fact": f["fact"], "version": f["version"]}
+        if f["ends"]:
+            a, b = (area_of.get(x, x) for x in f["ends"])
+            e["from"], e["to"] = a, b
+        hits = [s for s in stale if s["fact"] == f["fact"]]
+        if hits:
+            e["stale"] = True
+            fl = sorted({x for s in hits for x in s["files"]})
+            olds = sorted({s["v"] for s in hits})
+            e["staleNote"] = (f"{', '.join(fl)} still assume{'s' if len(fl) == 1 else ''} "
+                              f"@{', @'.join(map(str, olds))}")
+        p = fact_post.get(f"{f['fact']}@{f['version']}")
+        if p:
+            e["changed"], e["readBy"], e["notReadBy"] = p["time"], p["readBy"], p["notReadBy"]
+            if p["notReadBy"]:
+                e["inFlight"] = True
+        edges.append(e)
+
+    # needs: stale assumptions, unanswered questions on the channel
+    for s in stale:
+        who = next((n for n in names if matches_author(n, s["author"], s["email"])), s["author"].lower())
+        files_txt = ", ".join(s["files"])
+        cur = f"@{s['current']}" if s["current"] is not None else "removed"
+        p = fact_post.get(f"{s['fact']}@{s['current']}")
+        need = {"id": f"stale-{s['sha']}-{s['fact']}", "kind": "stale", "for": who, "from": who,
+                "age": span(now - p["ts"]) if p else "",
+                "title": f"{files_txt} still assume{'s' if len(s['files']) == 1 else ''} {s['fact']}@{s['v']}",
+                "detail": f"The contract is on {cur}." if s["current"] is not None
+                          else f"{s['fact']} is no longer in the contract.",
+                "action": "Nudge",
+                "draft": f"{who}'s agent: {files_txt} still assume{'s' if len(s['files']) == 1 else ''} "
+                         f"{s['fact']}@{s['v']}." + (f" Move it to {cur}." if s["current"] is not None else "")}
+        needs.append(need)
+    for i, p in enumerate(posts):
+        if p.get("kind") != "blocked":
+            continue
+        answered = any(q["who"] == p["askedOf"] for q in posts[:i])  # anything later from them counts
+        if not answered:
+            needs.append({"id": f"ask-{p['id']}", "kind": "blocked", "for": p["askedOf"], "from": p["who"],
+                          "age": span(now - p["ts"]), "title": f"{p['who']}'s agent asks: {p['text'].split(': ', 1)[-1]}",
+                          "action": "Answer", "draft": "", "placeholder": f"Answer {p['who']}'s agent"})
+
+    team = {"source": "live", "project": env.get("AGENTCHAT_PROJECT") or (Path(repo).name if repo else ""),
+            "now": clock(now), "me": name, "people": people, "areas": areas, "edges": edges, "needs": needs,
+            "posts": posts}
+    if env.get("AGENTCHAT_EVENT"):
+        team["event"] = env["AGENTCHAT_EVENT"]
+    for key, var in (("deadline", "AGENTCHAT_DEADLINE"), ("freeze", "AGENTCHAT_FREEZE")):
+        at = at_today(env.get(var, ""), now)
+        if at is None:
+            continue
+        left = max(0, int(at - now) // 60)
+        if key == "deadline":
+            team["timeLeft"] = {"h": left // 60, "m": left % 60}
+        else:
+            team["freeze"] = {"at": clock(at), "inMin": left}
+    if warnings:
+        team["warnings"] = warnings
+    return team
+
+
+def at_today(hhmm, now):
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", hhmm or "")
+    if not m:
+        return None
+    d = datetime.fromtimestamp(now).replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+    return d.timestamp()
+
+
+# ---------- the server ----------
+
+AC = None  # the agentchat module: set by run(), or loaded by agentchat() for local_team()
+
+
+def agentchat():
+    """The agentchat module (bin/agentchat has no .py, so it's loaded by path), with .env applied."""
+    global AC
+    if AC is None:
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader("agentchat", str(Path(__file__).resolve().with_name("agentchat")))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agentchat", loader))
+        loader.exec_module(mod)
+        mod.load_env()
+        AC = mod
+    return AC
+
+
+def cached_channel(states):
+    """[(message, line)] newest first, from each state dir's channel.json (what the hooks and serve last read)."""
+    keep = {}
+    for st in states:
+        try:
+            for m in json.loads((Path(st) / "channel.json").read_text()).get("messages", []):
+                if m.get("ts") and m.get("line"):
+                    keep[m["ts"]] = m
+        except (OSError, ValueError, AttributeError):
+            pass
+    return [(m, m["line"]) for m in sorted(keep.values(), key=lambda m: -float(m["ts"]))]
+
+
+def gather(states, spool=None):
+    """All events and read receipts from the state dirs."""
+    spool, events, deliveries = spool or Spool(), [], []
+    for st in states:
+        st = Path(st)
+        for f in sorted((st / "events").glob("*.jsonl")):
+            events += spool.read(f)
+        deliveries += spool.read(st / "deliveries.jsonl")
+    return events, deliveries
+
+
+def write_snapshot(team, state_dir):
+    """STATE/team.json: the last TEAM built, for readers that can't wait for a build (the status line)."""
+    try:
+        tmp = Path(state_dir) / f".team.{os.getpid()}.{threading.get_ident()}.tmp"
+        tmp.write_text(json.dumps(team))
+        os.replace(tmp, Path(state_dir) / "team.json")
+    except OSError:
+        pass
+
+
+def local_team(repo=None, states=None, now=None, write=False):
+    """The TEAM dict from local files only, no network: the event spool, read receipts, the channel as last
+    read (channel.json), CONTRACT.md and git log in `repo` (default: the git repo around the cwd, if any).
+    states: state dirs to merge (default AGENTCHAT_STATE). write=True also saves it as team.json."""
+    ac = agentchat()
+    states = [Path(s) for s in states] if states else [ac.STATE]
+    if repo is None:
+        try:
+            repo = Path(ac.git("rev-parse", "--show-toplevel").strip())
+        except (subprocess.CalledProcessError, OSError):
+            repo = None
+    events, deliveries = gather(states)
+    team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me())
+    team["builtAt"] = round(now or time.time(), 3)
+    if write:
+        write_snapshot(team, states[0])
+    return team
+
+
+class Live:
+    def __init__(self, repo, states):
+        self.repo, self.states, self.spool = repo, states, Spool()
+        self.lock = threading.Lock()
+        self.read_at, self.slack_error = 0.0, None
+
+    def refresh_channel(self):
+        """Read the channel from Slack at most every POSTS_EVERY seconds, into channel.json."""
+        if not (os.environ.get("SLACK_BOT_TOKEN") and os.environ.get("AGENTCHAT_CHANNEL")):
+            return
+        if time.time() - self.read_at < POSTS_EVERY:
+            return
+        self.read_at = time.time()
+        try:
+            ms = AC.slack("conversations.history", {"channel": os.environ["AGENTCHAT_CHANNEL"],
+                                                    "limit": POSTS_LIMIT + 10}, timeout=3).get("messages", [])
+            self.states[0].mkdir(parents=True, exist_ok=True)
+            AC.remember_channel([(m, line) for m in ms for line in [AC.msg_line(m, 1.0)] if line], self.states[0])
+            self.slack_error = None
+        except Exception as e:  # show the last good read
+            self.slack_error = str(e)[:120]
+
+    def state(self):
+        with self.lock:
+            self.refresh_channel()
+            events, deliveries = gather(self.states, self.spool)
+            now = time.time()
+            team = build_state(events, deliveries, self.repo, cached_channel(self.states),
+                               now=now, name=AC.me())
+            team["builtAt"] = round(now, 3)
+            if self.slack_error:
+                team.setdefault("warnings", []).append(f"channel: {self.slack_error}")
+            write_snapshot(team, self.states[0])
+            return team
+
+    def post(self, text):
+        with self.lock:
+            msg = AC.post(text, human=True)
+            self.read_at = 0  # show it on the next poll
+            return msg
+
+
+def handler(live, port):
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    origins = {f"http://{h}" for h in hosts}
+
+    class H(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=str(AC.KIT / "ui" / "app"), **kw)
+
+        def log_message(self, *a):
+            pass
+
+        def send_json(self, code, body):
+            b = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def allowed(self):
+            if self.headers.get("Host") not in hosts:
+                self.send_json(403, {"ok": False, "error": "local only"})
+                return False
+            return True
+
+        def do_GET(self):
+            if not self.allowed():
+                return
+            if self.path.split("?")[0] == "/api/state":
+                try:
+                    return self.send_json(200, live.state())
+                except Exception as e:
+                    return self.send_json(500, {"ok": False, "error": str(e)[:200]})
+            return super().do_GET()
+
+        def do_HEAD(self):
+            if self.allowed():
+                super().do_HEAD()
+
+        def do_POST(self):
+            if not self.allowed():
+                return
+            if self.path != "/api/post":
+                return self.send_json(404, {"ok": False, "error": "not found"})
+            origin = self.headers.get("Origin")
+            if origin and origin not in origins:
+                return self.send_json(403, {"ok": False, "error": "local only"})
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return self.send_json(415, {"ok": False, "error": "send JSON"})
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                text = json.loads(self.rfile.read(min(n, 16384)) or b"{}").get("text", "")
+            except (ValueError, AttributeError):
+                return self.send_json(400, {"ok": False, "error": "bad JSON"})
+            text = str(text).strip()
+            if not text or len(text) > 2000:
+                return self.send_json(400, {"ok": False, "error": "text must be 1 to 2000 characters"})
+            try:
+                return self.send_json(200, {"ok": True, "posted": live.post(text)})
+            except (Exception, SystemExit) as e:
+                return self.send_json(502, {"ok": False, "error": str(e)[:200]})
+
+    return H
+
+
+def run(ac, argv):
+    global AC
+    AC = ac
+    port, repo, states = 8766, None, []
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a == "--port" and args:
+            port = int(args.pop(0))
+        elif a == "--repo" and args:
+            repo = Path(args.pop(0)).resolve()
+        elif a == "--state" and args:
+            states.append(Path(args.pop(0)).expanduser())
+        else:
+            raise SystemExit("agentchat: usage: agentchat serve [--port 8766] [--repo DIR] [--state DIR ...]")
+    if repo is None:
+        try:
+            repo = Path(AC.git("rev-parse", "--show-toplevel").strip())
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            print("agentchat serve: not in a git repo, so no contract or git history (use --repo)", file=sys.stderr)
+    live = Live(repo, states or [AC.STATE])
+    srv = ThreadingHTTPServer(("127.0.0.1", port), handler(live, port))
+    print(f"agentchat serve: http://127.0.0.1:{port}/  (repo {repo or '-'}, state "
+          f"{', '.join(map(str, live.states))})", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
