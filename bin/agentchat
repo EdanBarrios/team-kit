@@ -185,7 +185,7 @@ def history_after(oldest, timeout=5, budget=None):
     than a page is read by walking `latest` back until a page comes up short. Returns (messages, complete).
     budget: seconds for all pages together. Hooks have a hard time limit and a killed hook says nothing, so
     running out raises TimeoutError instead, which the caller reports (the cursor hasn't moved)."""
-    msgs, latest = [], None
+    msgs, latest, seen = [], None, set()
     end = time.monotonic() + budget if budget else None
     for _ in range(HISTORY_PAGES):
         params = {"channel": channel(), "limit": HISTORY_PAGE, "oldest": oldest}
@@ -195,7 +195,10 @@ def history_after(oldest, timeout=5, budget=None):
         if left <= 0.2:
             raise TimeoutError(f"reading a {len(msgs)}+ message backlog took too long")
         body = slack("conversations.history", params, timeout=min(timeout, left))
-        page = body.get("messages", [])
+        page = [m for m in body.get("messages", []) if m.get("ts") not in seen]
+        if body.get("messages") and not page:
+            return msgs, False   # a server that ignores `latest` (an old team-kit server) can't page back further
+        seen.update(m.get("ts") for m in page)
         msgs += page
         if not page or not body.get("has_more", len(page) >= HISTORY_PAGE):
             return msgs, True

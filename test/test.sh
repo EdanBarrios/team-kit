@@ -153,8 +153,8 @@ grep -q '"via": "midturn"' "$AGENTCHAT_STATE/deliveries.jsonl" && grep -q '"via"
 
 # Live page events: each hook appends what the agent is doing to STATE/events/<who>.jsonl (local, fail-open)
 python3 -I -c "import json,sys; h=json.load(open(sys.argv[1]))['hooks']; assert all(len(h[e])==1 and 'hook-event' in h[e][0]['hooks'][0]['command'] for e in ('Notification','Stop','SessionEnd','PostToolUseFailure'))" "$P/.claude/settings.local.json" && pass "install wires the event hooks" || fail "install wires the event hooks"
-PORT2=$((PORT + 1)); python3 -I "$KIT/test/fake_slack.py" "$PORT2" & SRV2=$!; SRV3=""; sleep 0.5
-trap 'kill $SRV $SRV2 $SRV3 2>/dev/null; wait $SRV $SRV2 $SRV3 2>/dev/null || true; rm -rf "$T"' EXIT
+PORT2=$((PORT + 1)); python3 -I "$KIT/test/fake_slack.py" "$PORT2" & SRV2=$!; SRV3=""; SRV4=""; sleep 0.5
+trap 'kill $SRV $SRV2 $SRV3 $SRV4 2>/dev/null; wait $SRV $SRV2 $SRV3 $SRV4 2>/dev/null || true; rm -rf "$T"' EXIT
 L="$T/live"; ES="$T/evstate"
 hk() { AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME="$1" "$AC" "$2"; }  # channel is empty during these
 j() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s",%s}' "$1" "$L" "$2" "$3"; }
@@ -256,4 +256,11 @@ for i in $(seq 1 250); do curl -s "$AGENTCHAT_API/_human?text=g$i" >/dev/null; d
 OUT=$(echo '{"session_id":"big","tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' | AGENTCHAT_NAME=bob "$AC" hook-guard)
 python3 -I -c 'import json,sys; r=json.loads(sys.argv[1])["hookSpecificOutput"]["permissionDecisionReason"]; assert "- [keon (human)] g1\n" in r and "- [keon (human)] g250\n" in r and r.count("\n- ") == 250, r[:300]' "$OUT" \
   && pass "the commit gate holds with all 250 unread messages, not just the newest page" || fail "gate backlog: ${OUT:0:300}"
+# a server from before paging (ignores `latest`, no `has_more`): the newest page once, no repeats, and a note
+PORT3=$((PORT + 3)); python3 -I "$KIT/test/fake_slack.py" "$PORT3" old & SRV4=$!; sleep 0.5
+old() { AGENTCHAT_API="http://127.0.0.1:$PORT3" AGENTCHAT_STATE="$T/oldsrv" AGENTCHAT_NAME=bob "$AC" "$@"; }
+curl -s "http://127.0.0.1:$PORT3/api/_human?text=seed" >/dev/null; old new >/dev/null
+for i in $(seq 1 250); do curl -s "http://127.0.0.1:$PORT3/api/_human?text=o$i" >/dev/null; done
+OUT=$(old new); kill $SRV4 2>/dev/null; wait $SRV4 2>/dev/null || true
+[ "$(echo "$OUT" | grep -c '(human)\] o')" = 200 ] && [ "$(echo "$OUT" | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] && echo "$OUT" | head -1 | grep -q "older ones aren't shown"   && pass "an old server that can't page: newest 200 once, no repeats, and it says older ones are missing" || fail "old server: $(echo "$OUT" | wc -l) lines, $(echo "$OUT" | sort | uniq -d | wc -l) repeated"
 echo "all passed"

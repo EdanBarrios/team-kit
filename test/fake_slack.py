@@ -3,6 +3,7 @@ import json, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 MSGS = []
+OLD = sys.argv[2:] == ["old"]
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def reply(self, body):
@@ -17,8 +18,10 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path.endswith("conversations.history"):
             lo, hi, n = float(q.get("oldest", 0)), float(q.get("latest", "inf")), int(q.get("limit", 100))
+            if OLD:   # like a server from before paging: no `latest`, no `has_more`
+                hi = float("inf")
             ms = sorted((m for m in MSGS if lo < float(m["ts"]) < hi), key=lambda m: -float(m["ts"]))
-            self.reply({"ok": True, "messages": ms[:n], "has_more": len(ms) > n})
+            self.reply({"ok": True, "messages": ms[:n]} if OLD else {"ok": True, "messages": ms[:n], "has_more": len(ms) > n})
         elif u.path.endswith("users.info"):
             self.reply({"ok": True, "user": {"profile": {"display_name": "keon"}}})
         elif u.path.endswith("_human"):  # test helper: inject a human message
