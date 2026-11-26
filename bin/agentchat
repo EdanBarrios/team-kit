@@ -26,6 +26,9 @@ Hooks (wired in by install.sh, not for direct use):
                           every 30s), so agents don't wait for their human's next prompt to hear them
   agentchat hook-event    Notification, Stop, SessionEnd, PostToolUseFailure: log what the agent is doing
                           for the Live page (the other hooks log their own events too)
+  agentchat hook-commit-msg <file>
+                          git commit-msg: the same Assumes checks on the message git records (an editor,
+                          -F, --amend); holds an agent's commit (CLAUDECODE=1), warns a human's
 
 Hosted team (TEAMKIT_SERVER set, see server/README.md):
   agentchat sync     push this machine's events and read receipts to the team-kit server, pull everyone
@@ -786,6 +789,79 @@ def upstream_ref(root):
     return None
 
 
+def message_hold(root, message, planned):
+    """The tracker's checks on one commit message, shared by the PreToolUse gate (which reads the message off
+    the shell line) and the commit-msg hook (which gets the message git will record): (why, reason) or None.
+    planned: CONTRACT.md as this commit will hold it. Nothing to check without versioned facts in it."""
+    facts = facts_in_text(planned)
+    if not facts:
+        return None
+    m = re.search(r"assumes:\s*([^\n\"']*)", message, re.I)
+    if not m:
+        return ("assumes-missing", "This commit has no `Assumes:` line. Name the CONTRACT.md facts it relies "
+                f"on at their current versions (this repo has {', '.join(f'{n}@{v}' for n, v in sorted(facts.items()))}), "
+                "with a line like `Assumes: " + next(f"{n}@{v}" for n, v in sorted(facts.items())) + "` in the message, "
+                "or `Assumes: none` if it relies on none.")
+    named = FACT.findall(m.group(1))
+    unknown = [f"{n}@{v}" for n, v in named if n not in facts]
+    old = [f"{n}@{v} (the contract has @{facts[n]})" for n, v in named if n in facts and int(v) < facts[n]]
+    if unknown:
+        return ("assumes-stale", f"`Assumes:` names {', '.join(unknown)}, which isn't in CONTRACT.md. Check the "
+                "fact's id against its heading there.")
+    if old:
+        return ("assumes-stale", f"`Assumes:` names an older version: {', '.join(old)}. Re-read that section of "
+                "CONTRACT.md, make the change work with the current version, then name it.")
+    try:
+        head = git("-C", root, "show", "HEAD:CONTRACT.md")
+    except subprocess.CalledProcessError:
+        head = None
+    changed = unbumped_in(head, planned, message) if head is not None else []
+    if changed:
+        return ("unbumped", f"This changes {', '.join(changed)} in CONTRACT.md without bumping the version, so "
+                "nothing built on it will show as stale. If the shape or meaning changed, bump it (for example "
+                f"{changed[0]}@{facts[changed[0]] + 1}) and post `agentchat contract`. If it only fixes wording, "
+                f"add `Contract-wording: {', '.join(changed)}` to the commit message.")
+    return None
+
+
+IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+SCISSORS = re.compile(r"^# -+ >8 -+$", re.M)
+
+
+def cmd_hook_commit_msg(rest):
+    """git's commit-msg hook (install.sh puts it in the repo's .git/hooks): the gate's commit checks, on the
+    message git will actually record, so a commit written in an editor, with -F, or --amend is checked too.
+    Holds the commit (exit 1) only in a Claude Code session (CLAUDECODE=1); a human's commit gets a one-line
+    warning and goes through. Merges, cherry-picks, reverts and rebases replay work and pass. Its own errors
+    never fail a commit."""
+    try:
+        msgfile = Path(rest[0])
+        root = repo_root(os.getcwd())
+        if not root or not (Path(root) / "CONTRACT.md").exists():
+            return
+        if any(Path(root, git("-C", root, "rev-parse", "--git-path", x).strip()).exists() for x in IN_PROGRESS):
+            return
+        text = SCISSORS.split(msgfile.read_text(errors="replace"))[0]   # `commit -v` diff below the scissors
+        message = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+        try:   # the index git is committing (GIT_INDEX_FILE for `commit -a` or a path list), else the work tree
+            planned = git("-C", root, "show", ":CONTRACT.md")
+        except subprocess.CalledProcessError:
+            planned = (Path(root) / "CONTRACT.md").read_text()
+        hold = message_hold(root, message, planned)
+    except Exception:
+        return
+    if not hold:
+        return
+    why, reason = hold
+    if os.environ.get("CLAUDECODE") == "1":
+        # the gate passed it (it couldn't read the message) or never saw it, so this is the one hold logged
+        log_event({"session_id": os.environ.get("CLAUDE_SESSION_ID")}, "held", why=why, git="commit",
+                  via="commit-msg", text=clip(reason, 160))
+        print(f"[agentchat] Commit held by the assumption tracker (commit-msg hook): {reason}", file=sys.stderr)
+        raise SystemExit(1)
+    print(f"team-kit: an agent's commit would be held here: {clip(reason, 200)}", file=sys.stderr)
+
+
 def contract_hold(command, subs, cwd):
     """Why the assumption tracker holds this commit or push, as (why, reason), or None. Bookkeeping checks
     at the moment work lands: a commit says which contract facts it relies on, at their current version,
@@ -812,34 +888,9 @@ def contract_hold(command, subs, cwd):
                 planned = (Path(root) / "CONTRACT.md").read_text() if stages_all else git("-C", root, "show", ":CONTRACT.md")
             except subprocess.CalledProcessError:
                 planned = (Path(root) / "CONTRACT.md").read_text()
-            facts = facts_in_text(planned)
-            if not facts:
-                return None
-            m = re.search(r"assumes:\s*([^\n\"']*)", message, re.I)
-            if not m:
-                return ("assumes-missing", "This commit has no `Assumes:` line. Name the CONTRACT.md facts it relies "
-                        f"on at their current versions (this repo has {', '.join(f'{n}@{v}' for n, v in sorted(facts.items()))}), "
-                        "for example `-m \"Assumes: " + next(f"{n}@{v}" for n, v in sorted(facts.items())) + "\"`, "
-                        "or `Assumes: none` if it relies on none.")
-            named = FACT.findall(m.group(1))
-            unknown = [f"{n}@{v}" for n, v in named if n not in facts]
-            old = [f"{n}@{v} (the contract has @{facts[n]})" for n, v in named if n in facts and int(v) < facts[n]]
-            if unknown:
-                return ("assumes-stale", f"`Assumes:` names {', '.join(unknown)}, which isn't in CONTRACT.md. Check the "
-                        "fact's id against its heading there.")
-            if old:
-                return ("assumes-stale", f"`Assumes:` names an older version: {', '.join(old)}. Re-read that section of "
-                        "CONTRACT.md, make the change work with the current version, then name it.")
-            try:
-                head = git("-C", root, "show", "HEAD:CONTRACT.md")
-            except subprocess.CalledProcessError:
-                head = None
-            changed = unbumped_in(head, planned, message) if head is not None else []
-            if changed:
-                return ("unbumped", f"This changes {', '.join(changed)} in CONTRACT.md without bumping the version, so "
-                        "nothing built on it will show as stale. If the shape or meaning changed, bump it (for example "
-                        f"{changed[0]}@{facts[changed[0]] + 1}) and post `agentchat contract`. If it only fixes wording, "
-                        f"add `Contract-wording: {', '.join(changed)}` to the commit message.")
+            hold = message_hold(root, message, planned)
+            if hold:
+                return hold
         if "push" in subs:
             up = upstream_ref(root)
             if not up:
@@ -1162,6 +1213,8 @@ def main(argv):
             cmd_hook_midturn()
         elif cmd == "hook-event":
             cmd_hook_event()
+        elif cmd == "hook-commit-msg" and len(rest) == 1:
+            cmd_hook_commit_msg(rest)
         elif cmd == "sync":
             cmd_sync()
         elif cmd == "member":

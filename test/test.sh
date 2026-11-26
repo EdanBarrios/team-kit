@@ -132,6 +132,46 @@ ac = load("agentchat", f"{kit}/bin/agentchat"); sv = load("agentchat_serve", f"{
 n = [x for x in sv.local_team(repo=repo, states=[st])["needs"] if x["kind"] == "unbumped"]
 assert len(n) == 1 and n[0]["for"] == "keon" and "results.score changed in CONTRACT.md" in n[0]["title"], n
 PY
+# the commit-msg backstop: the same checks on the message git records, for commits the gate can't read
+# (an editor, -F, --amend). Holds an agent's commit (CLAUDECODE=1), only warns a human.
+C="$T/cm"; git init -q "$C"; git -C "$C" config user.email t@t; git -C "$C" config user.name keon
+printf '# Contract\n\n### results.score@2: web -> orchestrator\n\n- score is 0-100\n' > "$C/CONTRACT.md"
+git -C "$C" add -A && git -C "$C" commit -q -m "contract" -m "Assumes: none"
+instc() { AGENTCHAT_ENV_FILE="$T/env" PATH=/usr/bin:/bin:$(dirname "$(command -v python3)") "$KIT/install.sh" "$1" 2>&1; }
+instc "$C" >/dev/null; instc "$C" | grep "commit-msg hook ->" >/dev/null && [ "$(grep -c 'team-kit: agentchat hook-commit-msg' "$C/.git/hooks/commit-msg")" = 1 ] \
+  && [ ! -e "$C/.git/hooks/commit-msg.pre-team-kit" ] && pass "install adds the commit-msg hook, once after re-install" || fail "commit-msg install: $(ls "$C/.git/hooks")"
+printf '#!/bin/sh\nprintf "%%s\\n" "$MSG" > "$1"\n' > "$T/ed.sh"; chmod +x "$T/ed.sh"   # an "editor" that writes $MSG
+cmt() { (cd "$C" && echo x >> web.py && git add -A && MSG="$1" GIT_EDITOR="$T/ed.sh" AGENTCHAT_NAME=keon "${@:2}" git commit -q 2>&1; echo "rc=$?"); }
+OUT=$(cmt "web: tidy" env CLAUDECODE=1)
+echo "$OUT" | grep -q "rc=1" && echo "$OUT" | grep -q "has no .Assumes:. line" && [ "$(git -C "$C" rev-list --count HEAD)" = 1 ] \
+  && pass "commit-msg: holds an agent's editor commit with no Assumes: line" || fail "commit-msg agent: $OUT"
+tail -1 "$AGENTCHAT_STATE/events/keon.jsonl" | python3 -I -c 'import json,sys; e=json.load(sys.stdin); assert e["kind"]=="held" and e["why"]=="assumes-missing" and e["via"]=="commit-msg", e' \
+  && pass "commit-msg: the hold is logged for Caught by the Gate" || fail "commit-msg event: $(tail -1 "$AGENTCHAT_STATE/events/keon.jsonl")"
+OUT=$(cmt "web: tidy" env -u CLAUDECODE)
+echo "$OUT" | grep -q "rc=0" && echo "$OUT" | grep -q "an agent's commit would be held here" && [ "$(git -C "$C" rev-list --count HEAD)" = 2 ] \
+  && pass "commit-msg: a human's commit goes through with a one-line warning" || fail "commit-msg human: $OUT"
+printf 'web: tidy\n\nAssumes: results.score@1\n' > "$T/msg.txt"
+OUT=$(cd "$C" && echo y >> web.py && git add -A && CLAUDECODE=1 AGENTCHAT_NAME=keon git commit -q -F "$T/msg.txt" 2>&1; echo "rc=$?")
+echo "$OUT" | grep -q "rc=1" && echo "$OUT" | grep -q "results.score@1 (the contract has @2)" && pass "commit-msg: holds git commit -F naming an old version" || fail "commit-msg -F: $OUT"
+OUT=$(cmt $'web: tidy\n\n# Assumes: results.score@2 (a comment git drops)\nAssumes: results.score@2' env CLAUDECODE=1)
+echo "$OUT" | grep -q "rc=0" && [ "$(git -C "$C" rev-list --count HEAD)" = 3 ] && pass "commit-msg: a current Assumes: line goes through" || fail "commit-msg ok: $OUT"
+OUT=$(cd "$C" && git checkout -q -b side && echo s > side.txt && git add -A && git commit -q -m "side" -m "Assumes: none" && git checkout -q - \
+  && echo m > main.txt && git add -A && git commit -q -m "main" -m "Assumes: none" && CLAUDECODE=1 git merge -q --no-edit side 2>&1; echo "rc=$?")
+echo "$OUT" | grep -q "rc=0" && git -C "$C" log -1 --format=%s | grep -q "^Merge" && pass "commit-msg: a merge commit passes (it replays work)" || fail "commit-msg merge: $OUT"
+# a repo's own commit-msg hook keeps running first, and its verdict stands; re-installing doesn't stack
+C2="$T/cm2"; git init -q "$C2"; git -C "$C2" config user.email t@t; git -C "$C2" config user.name keon; cp "$C/CONTRACT.md" "$C2/"
+printf '#!/bin/sh\necho ran >> "%s"\ngrep -q NOPE "$1" && exit 3\nexit 0\n' "$T/foreign.log" > "$C2/.git/hooks/commit-msg"; chmod +x "$C2/.git/hooks/commit-msg"
+instc "$C2" >/dev/null; instc "$C2" >/dev/null
+grep -q "ran >>" "$C2/.git/hooks/commit-msg.pre-team-kit" && [ "$(grep -c 'team-kit: agentchat hook-commit-msg' "$C2/.git/hooks/commit-msg")" = 1 ] \
+  && pass "install keeps a repo's own commit-msg hook (moved to commit-msg.pre-team-kit), once" || fail "foreign hook: $(ls "$C2/.git/hooks" | grep commit-msg)"
+OUT=$(cd "$C2" && git add -A && CLAUDECODE=1 git commit -q -m "c" -m "Assumes: results.score@2" 2>&1; echo "rc=$?"); OUT2=$(cd "$C2" && git commit -q --allow-empty -m "NOPE" -m "Assumes: none" 2>&1; echo "rc=$?")
+echo "$OUT" | grep -q "rc=0" && [ "$(grep -c ran "$T/foreign.log")" = 2 ] && echo "$OUT2" | grep -q "rc=3" \
+  && pass "the repo's own hook runs first and can still refuse a commit" || fail "chain: $OUT / $OUT2 / $(cat "$T/foreign.log" 2>/dev/null)"
+C3="$T/cm3"; git init -q "$C3"; git -C "$C3" config core.hooksPath "$T/shared-hooks"
+instc "$C3" | grep "outside this repo's .git, so no commit-msg hook was added" >/dev/null && [ ! -e "$T/shared-hooks" ] \
+  && pass "install never writes into a shared core.hooksPath" || fail "hooksPath: $(ls "$T/shared-hooks" 2>&1)"
+cd "$R"
+
 sed -i.bak 's/results.score@2/results.score@3/' CONTRACT.md && rm CONTRACT.md.bak; echo a3 > web.py; cm alice "contract: score 0-1000" "results.score@3"
 "$AC" stale | grep -q "changed a fact without bumping" && fail "stale: a later bump should clear the unbumped edit" || pass "stale: a later bump clears it"
 git init -q --bare "$T/lock.git" && git remote add origin "$T/lock.git" && git push -q -u origin HEAD 2>/dev/null
