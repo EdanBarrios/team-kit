@@ -1,9 +1,9 @@
-# Every automated suite (test/all.sh) on a clean Linux checkout, on every push and pull request.
+# Every automated suite (test/all.sh) on a clean Linux checkout. Started by hand for now (Actions tab, or
+# `gh workflow run tests --ref <branch>`); switch `on:` to push/pull_request once the account has CI minutes.
 # The live-agent runs (test/mock_hackathon.sh, test/e2e_agents.sh) need a Claude plan and stay manual.
 name: tests
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 jobs:
   all:
     runs-on: ubuntu-latest
