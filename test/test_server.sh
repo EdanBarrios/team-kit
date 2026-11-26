@@ -78,4 +78,29 @@ out=$(echo '{"session_id":"b1"}' | on bob B "$AC" hook-inbox | grep '^- ')
   && pass "bob reads a 250-message backlog through the server in full, in order" || fail "server backlog: $(echo "$out" | wc -l) lines"
 out=$(AGENTCHAT_ENV_FILE=/nonexistent TEAMKIT_SERVER="http://127.0.0.1:$PORT" TEAMKIT_TOKEN=wrong AGENTCHAT_STATE="$T/C" AGENTCHAT_NAME=carol "$AC" sync 2>&1 || true)
 echo "$out" | grep -qi "401\|invalid_auth\|Unauthorized" && pass "sync with a wrong token says so" || fail "wrong-token sync: $out"
+
+# per-person tokens: the server, not the sender, says who posted a message or an event
+U="http://127.0.0.1:$PORT"
+ATOK=$(on edan E "$AC" member add alice 2>/dev/null | sed -n 's/^TEAMKIT_TOKEN=//p')
+[ "${ATOK#tkm_}" != "$ATOK" ] && pass "the admin token mints a member token" || fail "member add: '$ATOK'"
+asA() { local who=$1; shift; on "$who" MA env TEAMKIT_TOKEN="$ATOK" "$@"; }
+on edan E "$AC" member list | grep -qx alice && pass "member list shows alice" || fail "member list"
+asA alice "$AC" merged "web: on her own token" >/dev/null || fail "member post"
+curl -s -H "Authorization: Bearer $TOK" "$U/api/conversations.history?limit=1" | python3 -I -c 'import json,sys; m=json.load(sys.stdin)["messages"][0]; assert m["text"]=="[alice] MERGED: web: on her own token" and m["verified"] is True, m' \
+  && pass "a member's post is marked verified" || fail "verified post"
+out=$(asA bob "$AC" merged "spoofed" 2>&1; echo "rc=$?"); echo "$out" | grep -q "name_mismatch" && ! echo "$out" | grep -q "rc=0" && pass "alice's token can't post as bob" || fail "spoof post: $out"
+curl -s -H "Authorization: Bearer $ATOK" -H 'Content-Type: application/json' -d '{"text":"hello"}' "$U/api/chat.postMessage" >/dev/null
+curl -s -H "Authorization: Bearer $TOK" "$U/api/conversations.history?limit=1" | grep -q '"text":"\[alice\] hello"' && pass "a member post with no name gets hers" || fail "unprefixed post"
+curl -s -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -d '{"text":"[alice] shared"}' "$U/api/chat.postMessage" >/dev/null
+curl -s -H "Authorization: Bearer $TOK" "$U/api/conversations.history?limit=1" | grep -q '"verified":false' && pass "a shared-token post is marked unverified" || fail "unverified post"
+mkdir -p "$T/MA/events"; printf '{"ts": %s, "who": "mallory", "session": "m9", "kind": "prompt"}\n' "$now" > "$T/MA/events/mallory.jsonl"
+asA alice "$AC" sync >/dev/null && on bob B "$AC" sync >/dev/null
+grep -q '"session": "m9"' "$T/B/remote/events/alice.jsonl" && [ ! -e "$T/B/remote/events/mallory.jsonl" ] && pass "a member's events carry her name, whatever the line says" || fail "event who: $(ls "$T/B/remote/events")"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ATOK" "$U/v1/members")" = 403 ] && pass "a member token can't manage members" || fail "member managed members"
+on edan E "$AC" member require on >/dev/null
+out=$(on carol C "$AC" merged "x" 2>&1; echo "rc=$?"); echo "$out" | grep -q "members_only" && ! echo "$out" | grep -q "rc=0" && asA alice "$AC" merged "still works" >/dev/null \
+  && pass "require on: the shared token can't post, members still can" || fail "require on: $out"
+on edan E "$AC" member require off >/dev/null; on carol C "$AC" merged "back" >/dev/null && pass "require off: the shared token works again" || fail "require off"
+on edan E "$AC" member rm alice >/dev/null
+out=$(asA alice "$AC" merged "after rm" 2>&1; echo "rc=$?"); echo "$out" | grep -q "invalid_auth" && ! echo "$out" | grep -q "rc=0" && pass "a removed member's token stops working" || fail "rm: $out"
 echo "server: $n checks passed"

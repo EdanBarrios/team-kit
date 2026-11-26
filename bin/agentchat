@@ -30,6 +30,9 @@ Hooks (wired in by install.sh, not for direct use):
 Hosted team (TEAMKIT_SERVER set, see server/README.md):
   agentchat sync     push this machine's events and read receipts to the team-kit server, pull everyone
                      else's into STATE/remote (the status line does this every few seconds)
+  agentchat member add <name> | rm <name> | list | require on|off
+                     per-person tokens (admin token: TEAMKIT_ADMIN_TOKEN, else TEAMKIT_TOKEN). The server then
+                     sets the name on that person's posts and events itself; `require on` refuses the shared token
 
 Live page:
   agentchat snapshot   rebuild the team snapshot (STATE/team.json) from local files, no network
@@ -138,8 +141,14 @@ def slack(method, params, post=False, timeout=5):
     else:
         req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}", headers=headers)
     ctx = ssl_context() if url.startswith("https:") else None
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-        body = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            body = json.load(r)
+    except urllib.error.HTTPError as e:   # the team-kit server refuses with a JSON error (name_mismatch, ...)
+        try:
+            body = json.load(e)
+        except (ValueError, AttributeError):
+            raise e from None
     if not body.get("ok"):
         raise RuntimeError(f"slack {method}: {body.get('error', 'unknown error')}")
     return body
@@ -286,17 +295,24 @@ def machine_id():
     return mid
 
 
-def server_call(path, body=None, params=None, timeout=5):
+def server_call(path, body=None, params=None, timeout=5, method=None, auth=None):
     url = server() + path + (f"?{urllib.parse.urlencode(params)}" if params else "")
-    headers = {"Authorization": f"Bearer {token()}"}
+    headers = {"Authorization": f"Bearer {auth or token()}"}
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, headers=headers)
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     ctx = ssl_context() if url.startswith("https:") else None
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-        out = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            out = json.load(r)
+    except urllib.error.HTTPError as e:   # the server answers 401/403 with a JSON error worth showing
+        try:
+            err = json.load(e).get("error")
+        except (ValueError, AttributeError):
+            err = None
+        raise RuntimeError(f"team-kit server {path}: HTTP {e.code}" + (f" {err}" if err else "")) from None
     if not out.get("ok"):
         raise RuntimeError(f"team-kit server {path}: {out.get('error', 'unknown error')}")
     return out
@@ -398,6 +414,34 @@ def sync(timeout=5):
         save()
         if len(out.get("items", [])) < 2000:
             break
+
+
+def cmd_member(rest):
+    """Per-person tokens on the team-kit server, managed with the admin token (TEAMKIT_ADMIN_TOKEN, else
+    TEAMKIT_TOKEN: the TEAM_TOKEN deploy.sh set)."""
+    if not server():
+        raise SystemExit("agentchat member: TEAMKIT_SERVER isn't set (member tokens are a team-kit server feature)")
+    admin = os.environ.get("TEAMKIT_ADMIN_TOKEN") or cfg("TEAMKIT_TOKEN")
+    if len(rest) == 2 and rest[0] == "add":
+        out = server_call("/v1/members", {"name": rest[1]}, auth=admin)
+        print(f"TEAMKIT_SERVER={server()}\nTEAMKIT_TOKEN={out['token']}\nAGENTCHAT_NAME={out['name']}")
+        print(f"agentchat member: {out['name']}'s token is above (shown once). Send those three lines to them privately "
+              "for their .env. Running it again for the same name replaces the token.", file=sys.stderr)
+    elif len(rest) == 2 and rest[0] == "rm":
+        out = server_call("/v1/members", params={"name": rest[1]}, method="DELETE", auth=admin)
+        print(f"agentchat member: {rest[1]} " + ("removed; their token no longer works" if out.get("removed") else "wasn't a member"))
+    elif rest == ["list"]:
+        out = server_call("/v1/members", auth=admin)
+        for m in out.get("members", []):
+            print(m["name"])
+        print(f"({len(out.get('members', []))} member(s); the shared token "
+              + ("is refused for posting and syncing" if out.get("require_members") else "still works, unverified") + ")")
+    elif len(rest) == 2 and rest[0] == "require" and rest[1] in ("on", "off"):
+        out = server_call("/v1/settings", {"require_members": rest[1] == "on"}, auth=admin)
+        print("agentchat member: " + ("only member tokens can post and sync now" if out.get("require_members")
+                                       else "the shared token works again (unverified)"))
+    else:
+        raise SystemExit("agentchat: usage: agentchat member add <name> | rm <name> | list | require on|off")
 
 
 def cmd_sync():
@@ -1111,6 +1155,8 @@ def main(argv):
             cmd_hook_event()
         elif cmd == "sync":
             cmd_sync()
+        elif cmd == "member":
+            cmd_member(rest)
         elif cmd == "stale":
             cmd_stale(rest)
         elif cmd == "facts":
