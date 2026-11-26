@@ -1,0 +1,103 @@
+team-kit test run, 2026-11-25 23:07, commit a4723ed
+python 3.13.5, node v24.1.0, wrangler 4.168.0
+
+test.sh                    PASS  (19s)
+test_team_status.sh        PASS  (4s)
+test_stale_upstream.sh     PASS  (1s)
+test_changes.sh            PASS  (1s)
+test_stats.sh              PASS  (0s)
+test_branch.sh             PASS  (3s)
+test_server.sh             PASS  (6s)
+--- test.sh (exit 0)
+ok   install is idempotent
+ok   team rules + event knowledge linked as .claude/CLAUDE.md
+ok   skills and commands symlinked
+ok   only CONTRACT.md lands in the repo
+ok   CLAUDE.local.md names the human, once after re-install
+ok   re-install keeps personal notes
+ok   git sees nothing from the kit but CONTRACT.md
+ok   merged
+ok   blocked
+ok   touched
+ok   bad usage rejected
+ok   inbox shows teammates + humans
+ok   inbox hides own posts
+ok   inbox empty when nothing new
+ok   inbox shows only new messages
+ok   inbox says so (exit 0) when Slack is down
+ok   Slack-down note not repeated within 10 min
+ok   mid-turn hook passes on a new message
+ok   mid-turn hook waits 30s between checks
+ok   mid-turn hook checks again after 30s
+ok   messages seen mid-turn aren't repeated by the inbox
+ok   mid-turn hook silent when Slack is down
+ok   blocks a key written into code
+ok   blocks a Meta key in an edit
+ok   checks MultiEdit edits
+ok   allows keys in .env
+ok   allows reading keys from env
+ok   blocks git push --force
+ok   blocks git push -f
+ok   blocks git push +ref
+ok   allows the /ship push
+ok   allows a branch named with f
+ok   gate allows a commit when nothing is unread
+ok   gate never holds git status or git log
+ok   gate holds a commit with an unread message, and shows it
+ok   gate lets the retry through
+ok   gate holds a push too
+ok   gate allows the commit when Slack is down
+ok   stale: clean when nothing moved
+ok   stale: finds a commit built on @1 after the move to @2
+ok   stale: a later @2 commit on the same file clears it
+ok   stale: ignores current facts and Assumes: none
+ok   stale: clean again once the owner updates
+ok   stale: --contract path works
+ok   read receipts logged for inbox, mid-turn and gate
+ok   install wires the event hooks
+ok   events: prompt and edited file (relative to the repo)
+ok   events: check, commit (with Assumes) and push from one Bash call
+ok   events: a failing ./check (PostToolUseFailure)
+ok   events: no check result when the shell line can't tell
+ok   events: permission ask, end of turn, end of session
+ok   event hooks fail open: unwritable spool or bad input, exit 0, no output
+ok   event hook never waits on the network (Slack unreachable)
+ok   /api/state has the sample.js TEAM shape
+ok   /api/state: states, collision, stale, unread fact, needs, recent changes
+ok   /api/state: read receipts move once bob's agent reads the change
+ok   serve listens on 127.0.0.1 only
+ok   serve refuses other Host names (DNS rebinding)
+ok   serve serves ui/app
+ok   post refuses form posts and other origins
+ok   post from the page reaches the channel as the human, and their own agent sees it
+ok   team.json snapshot; local_team() builds TEAM without Slack; need ids are stable
+all passed
+
+--- test_team_status.sh (exit 0)
+team-status: 25 checks passed
+
+--- test_stale_upstream.sh (exit 0)
+ok   a clone behind upstream sees the team's @2 and no stale assumption
+ok   the provider's contract bump counts for its own files
+
+--- test_changes.sh (exit 0)
+ok   recent changes: merges on the team's branch (PR merge as one row), areas touched, gate holds
+
+--- test_stats.sh (exit 0)
+ok   stats: merges per bar and person, waits on a person, contract read times, gate holds
+
+--- test_branch.sh (exit 0)
+ok   branch check: passing, broken since the first bad merge (and by whom), fixed; unpushed commits; terminal waits
+
+--- test_server.sh (exit 0)
+ok   the server refuses a wrong token
+ok   channel through the server: bob's agent hears alice's change (no Slack)
+ok   bob pulls alice's events and usage
+ok   nobody pulls their own lines back
+ok   a second sync sends nothing twice
+ok   new lines follow on the next sync
+ok   alice pulls bob's read receipt
+ok   bob's page shows alice, her usage, and that bob's agent read her change
+ok   sync with a wrong token says so
+server: 9 checks passed
+
