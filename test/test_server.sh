@@ -121,7 +121,7 @@ assert not any(e.get("verified") for e in al if e["session"] in ("a1", "a2")), a
 t = sv.local_team(repo=None, states=[f"{T}/B", f"{T}/B/remote"])
 assert t.get("members") is True, "members mode"
 P = {p["text"]: p for p in t["posts"]}
-assert P["web: on her own token"]["verified"] is True, P["web: on her own token"]
+assert P["Shipped web: on her own token"]["verified"] is True, P["Shipped web: on her own token"]   # MERGED posts read "Shipped ..."
 assert P["shared"]["verified"] is False, P["shared"]
 people = {p["id"]: p for p in t["people"]}
 assert people["alice"]["verified"] is True and people["zed"]["verified"] is False, people

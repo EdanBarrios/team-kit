@@ -165,7 +165,8 @@ instc "$C2" >/dev/null; instc "$C2" >/dev/null
 grep -q "ran >>" "$C2/.git/hooks/commit-msg.pre-team-kit" && [ "$(grep -c 'team-kit: agentchat hook-commit-msg' "$C2/.git/hooks/commit-msg")" = 1 ] \
   && pass "install keeps a repo's own commit-msg hook (moved to commit-msg.pre-team-kit), once" || fail "foreign hook: $(ls "$C2/.git/hooks" | grep commit-msg)"
 OUT=$(cd "$C2" && git add -A && CLAUDECODE=1 git commit -q -m "c" -m "Assumes: results.score@2" 2>&1; echo "rc=$?"); OUT2=$(cd "$C2" && git commit -q --allow-empty -m "NOPE" -m "Assumes: none" 2>&1; echo "rc=$?")
-echo "$OUT" | grep -q "rc=0" && [ "$(grep -c ran "$T/foreign.log")" = 2 ] && echo "$OUT2" | grep -q "rc=3" \
+# git reports any failed commit-msg hook as exit 1, whatever the hook's own code was
+echo "$OUT" | grep -q "rc=0" && [ "$(grep -c ran "$T/foreign.log")" = 2 ] && echo "$OUT2" | grep -q "rc=1" && ! git -C "$C2" log --format=%s | grep -qx NOPE \
   && pass "the repo's own hook runs first and can still refuse a commit" || fail "chain: $OUT / $OUT2 / $(cat "$T/foreign.log" 2>/dev/null)"
 C3="$T/cm3"; git init -q "$C3"; git -C "$C3" config core.hooksPath "$T/shared-hooks"
 instc "$C3" | grep "outside this repo's .git, so no commit-msg hook was added" >/dev/null && [ ! -e "$T/shared-hooks" ] \
