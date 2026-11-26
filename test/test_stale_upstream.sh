@@ -29,3 +29,14 @@ print(e["version"], bool(e.get("stale")), len([n for n in t["needs"] if n["kind"
 PY
 )
 [ "$out" = "2 False 0" ] && echo "ok   a clone behind upstream sees the team's @2 and no stale assumption" || { echo "FAIL: got '$out', want '2 False 0'"; exit 1; }
+
+# The provider bumps a fact in CONTRACT.md with `Assumes: none` (it defines the fact, it doesn't assume it):
+# its own file must not show as stale from its earlier commit.
+git init -q "$T/p"; cd "$T/p"
+mkdir -p scorer; printf '### results.score@1: scorer -> web\n' > CONTRACT.md; echo a > scorer/score.py
+g seed "$T/p" add -A && g seed "$T/p" commit -qm "scaffold" -m "Assumes: none"
+echo b > scorer/score.py; g edan "$T/p" commit -qam "scorer: punctuation" -m "Assumes: results.score@1"
+printf '### results.score@2: scorer -> web\n' > CONTRACT.md; echo c > scorer/score.py
+g edan "$T/p" commit -qam "scorer: 0-100" -m "Assumes: none"
+out=$(AGENTCHAT_ENV_FILE=/nonexistent "$KIT/bin/agentchat" stale)
+[ "$out" = "no stale assumptions" ] && echo "ok   the provider's contract bump counts for its own files" || { echo "FAIL provider bump: $out"; exit 1; }

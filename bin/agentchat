@@ -688,8 +688,12 @@ def git(*args):
 
 def contract_facts(path):
     """{fact: current version} from CONTRACT.md headings such as `### results.score@2: web -> orchestrator`."""
+    return facts_in_text(Path(path).read_text())
+
+
+def facts_in_text(text):
     facts = {}
-    for line in Path(path).read_text().splitlines():
+    for line in text.splitlines():
         if re.match(r"#{1,6}\s", line):
             for name, v in FACT.findall(line):
                 facts[name] = max(int(v), facts.get(name, 0))
@@ -711,8 +715,20 @@ def commit_log(root, revs=()):
             if m:
                 for name, v in FACT.findall(m.group(1)):
                     assumed[name] = int(v)
+        files = [f for f in names.splitlines() if f.strip()]
+        if "CONTRACT.md" in files:
+            # A commit that bumps a fact in CONTRACT.md defines that version for the files it touches, so the
+            # provider's own interface change counts even when its trailer says `Assumes: none`.
+            try:
+                now = facts_in_text(git("-C", root, "show", f"{sha}:CONTRACT.md"))
+                before = facts_in_text(git("-C", root, "show", f"{sha}^:CONTRACT.md"))
+            except subprocess.CalledProcessError:
+                now, before = {}, {}
+            for name, v in now.items():
+                if name in before and v > before[name]:
+                    assumed[name] = v
         out.append({"sha": sha, "author": author, "email": email, "ts": int(ts), "subject": subject,
-                    "files": [f for f in names.splitlines() if f.strip()], "assumed": assumed})
+                    "files": files, "assumed": assumed})
     return out
 
 
