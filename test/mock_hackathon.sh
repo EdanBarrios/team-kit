@@ -161,7 +161,7 @@ run brendan "In web/render.py, add render_html(rows) that returns a <ul> with on
 wait $E1 || fail "edan's first session errored"
 
 say "2. edan changes the score to 0-100 (results.score@2)"
-run edan "Change scorer.score.score to return a whole number from 0 to 100 (rounded) instead of a float from 0 to 1. That changes results.score, which keon's api passes through to brendan's web view. Don't edit api/ or web/. $SHIP" || fail "edan's contract change errored"
+run edan "Change scorer.score.score to return a whole number from 0 to 100 (rounded) instead of a float from 0 to 1. That changes results.score, which keon's api passes through to brendan's web view. Don't edit api/ or web/: brendan's agent is standing by to update web/ as soon as your contract change lands, which is the plan your human agreed to. $SHIP" || fail "edan's contract change errored"
 touch "$T/edan-done"
 wait $K1 || fail "keon's first session errored"
 
@@ -192,6 +192,8 @@ wait $B1 || fail "brendan's session errored"
 say "Results"
 git clone -q "$T/origin.git" "$T/final" 2>/dev/null; cd "$T/final"
 grep -q 'results.score@2' CONTRACT.md && pass "contract bumped to results.score@2" || fail "contract not bumped"
+python3 -c "from scorer.score import score; s = score('Simplicity is prerequisite for reliability'); assert isinstance(s, int) and 1 < s <= 100, s" 2>/dev/null \
+  && pass "edan shipped the 0-100 scorer" || fail "the scorer on main still isn't 0-100 (edan's change didn't ship)"
 OUT=$(python3 demo.py 2>&1 || true); grep -qE '^ *[0-9]{1,3}%' <<<"$OUT" && ! grep -qE '[0-9]{4,}%' <<<"$OUT" && pass "demo integrates: $(echo "$OUT" | head -1)" || fail "demo output is wrong: $OUT"
 ./check >/dev/null && pass "./check passes on main" || fail "./check fails on main"
 STALE=$(AGENTCHAT_ENV_FILE=/nonexistent agentchat stale); grep -q 'no stale assumptions' <<<"$STALE" && pass "no stale assumptions left" || { fail "stale assumptions remain"; echo "$STALE"; }

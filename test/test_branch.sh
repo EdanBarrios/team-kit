@@ -51,5 +51,16 @@ assert P["alice"]["flag"] == {"kind": "unpushed", "text": "2 commits not pushed 
 assert P["alice"]["unpushed"]["n"] == 2 and "unpushed" not in P["bob"], P
 n = [x for x in t["needs"] if x["for"] == "bob"][0]
 assert n["where"] == "terminal" and "draft" not in n and "placeholder" not in n and n["title"] == "Bob's agent needs permission", n
+
+# a stale file last committed by someone not on the team goes to the area's owner from CONTRACT.md
+r = T / "own"; r.mkdir()
+def gg(who, *a): subprocess.run(["git", "-c", f"user.name={who}", "-c", f"user.email={who}@x.invalid", *a], cwd=r, check=True, capture_output=True)
+gg("x", "init", "-q"); (r / "web").mkdir()
+(r / "CONTRACT.md").write_text("## Owners\n| Path | Owner | What it does |\n|---|---|---|\n| `web/` | brendan | Page |\n### results.score@1: scorer -> web\n")
+(r / "web" / "render.py").write_text("x\n"); gg("seed", "add", "-A"); gg("seed", "commit", "-qm", "scaffold", "-m", "Assumes: results.score@1")
+(r / "CONTRACT.md").write_text((r / "CONTRACT.md").read_text().replace("@1", "@2")); gg("seed", "commit", "-qam", "bump", "-m", "Assumes: none")
+t = sv.build_state([{"ts": now - 10, "who": "brendan", "kind": "prompt"}], [], r, [], now=now, env={})
+st = [x for x in t["needs"] if x["kind"] == "stale"]
+assert st and st[0]["for"] == "brendan", st
 PY
 echo "ok   branch check: passing, broken since the first bad merge (and by whom), fixed; unpushed commits; terminal waits"

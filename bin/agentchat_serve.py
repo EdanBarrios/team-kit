@@ -462,7 +462,11 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
 
     # needs: stale assumptions, unanswered questions on the channel
     for s in stale:
-        who = next((n for n in names if matches_author(n, s["author"], s["email"])), s["author"].lower())
+        who = next((n for n in names if matches_author(n, s["author"], s["email"])), None)
+        if who is None:   # written by someone not on the team (a scaffold commit, say): the area's owner fixes it
+            owners = {a["id"]: a["owner"].lower() for a in areas if a.get("owner")}
+            who = next((owners[aid] for f in s["files"] for aid, under in tests if under(f) and aid in owners),
+                       s["author"].lower())
         files_txt = ", ".join(s["files"])
         cur = f"@{s['current']}" if s["current"] is not None else "removed"
         p = fact_post.get(f"{s['fact']}@{s['current']}")
