@@ -53,7 +53,9 @@ for ts, line in sorted((float(ts), l) for ts, l in channel.items()):
         rows.append((ts, f"Channel: `{line[:140]}`"))
 for p in PEOPLE:
     for e in jsonl(T / f"state-{p}" / "events" / f"{p}.jsonl"):
-        if e.get("kind") == "held":
+        if e.get("kind") == "held" and e.get("why"):
+            rows.append((e["ts"], f"Assumption tracker held {p}'s {e.get('git', 'commit')} ({e['why']}): {e.get('text', '')}"))
+        elif e.get("kind") == "held":
             rows.append((e["ts"], f"Gate held {p}'s commit until it read {e.get('n')} new message(s)"))
         if e.get("kind") == "unchecked":
             rows.append((e["ts"], f"Gate couldn't read the channel at {p}'s {e.get('git', 'commit')} "

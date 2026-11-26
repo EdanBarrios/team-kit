@@ -17,7 +17,7 @@ REQ = {
     "change": {"id": str, "kind": str, "who": str, "title": str, "time": str, "age": str, "areas": list},
 }
 ALLOWED = {("person", "state"): {"waiting", "working", "failing"}, ("assume", "status"): {"current", "stale", "unread"},
-           ("area", "check"): {"passing", "failing", "none"}, ("need", "kind"): {"blocked", "stale", "approve"},
+           ("area", "check"): {"passing", "failing", "none"}, ("need", "kind"): {"blocked", "stale", "unbumped", "approve"},
            ("need", "action"): {"Answer", "Remind", "Approve"},
            ("change", "kind"): {"merged", "touched", "blocked", "contract", "held", "unchecked"}}
 

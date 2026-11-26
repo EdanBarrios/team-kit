@@ -210,6 +210,8 @@ def person_state(evs):
         s = f"Committed: {last['msg']}" if last.get("msg") else "Committed"
     elif k == "check":
         s = "./check passing"
+    elif k == "held" and last.get("why"):
+        s = f"{(last.get('git') or 'commit').capitalize()} held by the assumption tracker"
     elif k == "held":
         s = f"Commit held until it reads {last.get('n', 'new')} team message(s)"
     elif k == "unchecked":
@@ -287,7 +289,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             read.setdefault(w, set()).update(x for x in d.get("lines") or [] if isinstance(x, str))
 
     # contract and git
-    contract_text, commits, stale, facts, up = "", [], [], {}, None
+    contract_text, commits, stale, unbumped, facts, up = "", [], [], [], {}, None
     if repo:
         cf = Path(repo) / "CONTRACT.md"
         if cf.exists():
@@ -310,6 +312,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             if contract_text:
                 facts = facts_from_text(contract_text, AC)
                 stale = AC.stale_assumptions(repo, facts, commits, live=live)
+                unbumped = AC.unbumped_edits(facts, commits)
         except (subprocess.CalledProcessError, OSError) as e:
             warnings.append(f"git: {str(e)[:120]}")
 
@@ -463,13 +466,17 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                 e["inFlight"] = True
         edges.append(e)
 
-    # needs: stale assumptions, unanswered questions on the channel
-    for s in stale:
+    # needs: stale assumptions, contract edits without a bump, unanswered questions on the channel
+    def fixer(s, files):
         who = next((n for n in names if matches_author(n, s["author"], s["email"])), None)
         if who is None:   # written by someone not on the team (a scaffold commit, say): the area's owner fixes it
             owners = {a["id"]: a["owner"].lower() for a in areas if a.get("owner")}
-            who = next((owners[aid] for f in s["files"] for aid, under in tests if under(f) and aid in owners),
+            who = next((owners[aid] for f in files for aid, under in tests if under(f) and aid in owners),
                        s["author"].lower())
+        return who
+
+    for s in stale:
+        who = fixer(s, s["files"])
         files_txt = ", ".join(s["files"])
         cur = f"@{s['current']}" if s["current"] is not None else "removed"
         p = fact_post.get(f"{s['fact']}@{s['current']}")
@@ -482,6 +489,15 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                 "draft": f"{cap(who)}'s agent: {files_txt} still assume{'s' if len(s['files']) == 1 else ''} "
                          f"{s['fact']}@{s['v']}." + (f" Move it to {cur}." if s["current"] is not None else "")}
         needs.append(need)
+    for u in unbumped:
+        who = fixer(u, [])
+        needs.append({"id": f"unbumped-{u['sha']}-{u['fact']}", "kind": "unbumped", "for": who, "from": who, "age": "",
+                      "title": f"{u['fact']} changed in CONTRACT.md without a version bump",
+                      "detail": f"{u['sha']} \"{u['subject']}\" edited it but left it on @{u['v']}, so nothing built on "
+                                "the old meaning shows as stale.",
+                      "action": "Remind",
+                      "draft": f"{cap(who)}'s agent: {u['fact']} changed in CONTRACT.md ({u['sha']}) but is still "
+                               f"@{u['v']}. If the shape or meaning changed, bump it to @{u['v'] + 1} and post it."})
     for i, p in enumerate(posts):
         if p.get("kind") != "blocked":
             continue
@@ -689,7 +705,11 @@ def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
                         "readBy": p["readBy"], "notReadBy": p["notReadBy"], "areas": []})
     for n in names:
         for e in by[n]:
-            if e.get("kind") == "held":
+            if e.get("kind") == "held" and e.get("why"):
+                out.append({"id": f"held-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "held", "who": n, "areas": [],
+                            "title": f"{(e.get('git') or 'commit').capitalize()} held by the assumption tracker: "
+                                     f"{e.get('text', '')}"})
+            elif e.get("kind") == "held":
                 k = e.get("n") or 0
                 out.append({"id": f"held-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "held", "who": n, "areas": [],
                             "title": f"Commit held until the agent read {k} new message{'' if k == 1 else 's'}"})

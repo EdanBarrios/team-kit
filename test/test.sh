@@ -102,6 +102,52 @@ echo "$OUT" | grep -q "sandbox.fork\|util" && fail "stale: reported an up-to-dat
 echo b2 > orch.py; cm keon "orch: read score as 0-100" "results.score@2, sandbox.fork@3"
 [ "$("$AC" stale)" = "no stale assumptions" ] && pass "stale: clean again once the owner updates" || fail "stale: clean again once the owner updates"
 "$AC" stale --contract "$R/CONTRACT.md" >/dev/null && pass "stale: --contract path works" || fail "stale: --contract path works"
+
+# the assumption tracker at the gate: a commit names its facts at their current versions, a fact edit bumps
+# the version, a push doesn't ship work a contract change made stale (channel off, so only this is tested)
+gl() { python3 -I -c 'import json,sys; print(json.dumps({"session_id":"t1","cwd":sys.argv[1],"tool_name":"Bash","tool_input":{"command":sys.argv[2]}}))' "$R" "$1" | AGENTCHAT_CHANNEL= AGENTCHAT_NAME=keon "$AC" hook-guard; }
+held() { echo "$1" | grep -q '"deny"' && echo "$1" | grep -q "$2"; }
+echo b3 > orch.py
+held "$(gl 'git add -A && git commit -m "orch: tidy"')" "has no .Assumes:. line" && pass "gate: holds a commit with no Assumes: line" || fail "gate: no Assumes: $(gl 'git add -A && git commit -m "orch: tidy"')"
+held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@1"')" "results.score@1 (the contract has @2)" && pass "gate: holds a commit that assumes an old version" || fail "gate: old version"
+held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.scor@2"')" "isn't in CONTRACT.md" && pass "gate: holds a commit naming a fact the contract doesn't have" || fail "gate: unknown fact"
+[ -z "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@2, sandbox.fork@3"')" ] && [ -z "$(gl 'git commit -am "util: x" -m "Assumes: none"')" ] && pass "gate: current versions and Assumes: none go through" || fail "gate: current versions"
+HD=$'git commit -am "$(cat <<\'EOF\'\norch: tidy\n\nAssumes: results.score@2\nEOF\n)"'
+[ -z "$(gl "$HD")" ] && held "$(gl "${HD/Assumes: results.score@2/Refs: none}")" "has no .Assumes:. line" && pass "gate: reads the trailer from a heredoc message (how Claude Code commits)" || fail "gate: heredoc"
+[ -z "$(gl 'git commit --amend --no-edit')" ] && [ -z "$(gl 'python3 -m pytest -q && git commit')" ] && pass "gate: no message on the line (editor, --no-edit, a python -m elsewhere) passes" || fail "gate: no message"
+python3 -I -c 'import sys; f=sys.argv[1]; t=open(f).read().replace("### results.score@2: web -> orchestrator\n", "### results.score@2: web -> orchestrator\n- score is rounded to 1 decimal\n"); open(f,"w").write(t)' CONTRACT.md
+held "$(gl 'git add -A && git commit -m "contract: rounding" -m "Assumes: none"')" "changes results.score in CONTRACT.md without bumping" && pass "gate: holds a fact edit without a version bump" || fail "gate: unbumped"
+[ -z "$(gl 'git add -A && git commit -m "contract: rounding" -m "Assumes: none" -m "Contract-wording: results.score"')" ] && pass "gate: Contract-wording: lets a wording-only edit through" || fail "gate: wording"
+[ -z "$(gl 'git commit -m "orch: x" -m "Assumes: none"')" ] && pass "gate: an unstaged contract edit isn't this commit's (index, not working tree)" || fail "gate: unstaged edit"
+git add -A && git -c user.name=keon commit -q -m "contract: rounding" -m "Assumes: none"   # straight to git: past the gate
+OUT=$("$AC" stale); echo "$OUT" | grep -q "changed a fact without bumping" && echo "$OUT" | grep -q "\"contract: rounding\": results.score@2 changed, still @2" && pass "stale: lists a fact edit that kept its version" || fail "stale unbumped: $OUT"
+AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_ENV_FILE=/nonexistent python3 -I - "$KIT" "$R" "$T/nostate" <<'PY' && pass "page: a fact edit without a bump is a need for its author" || fail "page: unbumped need"
+import importlib.util, sys
+from importlib.machinery import SourceFileLoader
+def load(name, path):
+    loader = SourceFileLoader(name, path); spec = importlib.util.spec_from_loader(name, loader)
+    m = importlib.util.module_from_spec(spec); loader.exec_module(m); return m
+kit, repo, st = sys.argv[1:]
+ac = load("agentchat", f"{kit}/bin/agentchat"); sv = load("agentchat_serve", f"{kit}/bin/agentchat_serve.py"); sv.AC = ac
+n = [x for x in sv.local_team(repo=repo, states=[st])["needs"] if x["kind"] == "unbumped"]
+assert len(n) == 1 and n[0]["for"] == "keon" and "results.score changed in CONTRACT.md" in n[0]["title"], n
+PY
+sed -i.bak 's/results.score@2/results.score@3/' CONTRACT.md && rm CONTRACT.md.bak; echo a3 > web.py; cm alice "contract: score 0-1000" "results.score@3"
+"$AC" stale | grep -q "changed a fact without bumping" && fail "stale: a later bump should clear the unbumped edit" || pass "stale: a later bump clears it"
+git init -q --bare "$T/lock.git" && git remote add origin "$T/lock.git" && git push -q -u origin HEAD 2>/dev/null
+echo b4 > orch.py; cm keon "orch: more" "results.score@2, sandbox.fork@3"
+held "$(gl 'git push')" "orch: more..: results.score@2, the contract has @3 (orch.py)" && pass "gate: holds a push of commits a contract change made stale" || fail "gate: push-stale $(gl 'git push')"
+echo b5 > orch.py; cm keon "orch: on @3" "results.score@3, sandbox.fork@3"
+[ -z "$(gl 'git push')" ] && pass "gate: the push goes through once a newer commit moves those files to @3" || fail "gate: push after fix"
+grep -q '"why": "push-stale"' "$AGENTCHAT_STATE/events/keon.jsonl" && grep -q '"why": "unbumped"' "$AGENTCHAT_STATE/events/keon.jsonl" && pass "gate: tracker holds are logged (Caught by the Gate counts them)" || fail "gate: held events"
+
+# facts and their Check lines (``` fences don't end a section)
+python3 -I -c 'import sys; f=sys.argv[1]; t=open(f).read().replace("### sandbox.fork@3", "```python\n# score is 0-1000\n```\n- **Check:** `test -f orch.py`\n### sandbox.fork@3", 1) + "- Check: false\n"; open(f,"w").write(t)' CONTRACT.md
+OUT=$("$AC" facts); echo "$OUT" | grep -q "results.score@3  check: test -f orch.py" && echo "$OUT" | grep -q "sandbox.fork@3  check: false" && pass "facts: lists each fact and its Check line" || fail "facts: $OUT"
+OUT=$("$AC" facts --check; echo "rc=$?"); echo "$OUT" | grep -q "^ok   results.score@3" && echo "$OUT" | grep -q "^FAIL sandbox.fork@3" && echo "$OUT" | grep -q "1/2 fact checks passed" && echo "$OUT" | grep -q "rc=1" && pass "facts --check: runs the checks, exit 1 on a failure" || fail "facts --check: $OUT"
+git checkout -q CONTRACT.md
+R2="$T/tpl"; git init -q "$R2"; cp "$KIT/template/CONTRACT.md" "$R2/"; OUT=$(cd "$R2" && "$AC" facts --check; echo "rc=$?")
+echo "$OUT" | grep -q "no fact has a Check line" && echo "$OUT" | grep -q "rc=0" && pass "facts --check: the template's placeholder isn't run as a command" || fail "facts template: $OUT"
 cd "$KIT"
 grep -q '"via": "midturn"' "$AGENTCHAT_STATE/deliveries.jsonl" && grep -q '"via": "gate"' "$AGENTCHAT_STATE/deliveries.jsonl" && grep -q '"via": "inbox"' "$AGENTCHAT_STATE/deliveries.jsonl" && pass "read receipts logged for inbox, mid-turn and gate" || fail "read receipts logged for inbox, mid-turn and gate"
 
