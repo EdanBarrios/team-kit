@@ -49,6 +49,33 @@ c = [p for p in t["posts"] if p["kind"] == "contract"][0]
 assert "bob" in c["readBy"], c
 assert not t.get("warnings"), t.get("warnings")
 PY
+# lost reply: the server stored alice's push but she never heard back, so her offsets weren't saved and she
+# sends the same lines again. They must not land twice.
+python3 -I -c 'import json,sys; f=sys.argv[1]; s=json.load(open(f)); s["offsets"]={}; json.dump(s, open(f,"w"))' "$T/A/sync.json"
+on alice A "$AC" sync >/dev/null; on bob B "$AC" sync >/dev/null
+[ "$(wc -l < "$T/B/remote/events/alice.jsonl")" -eq 3 ] && pass "a push resent after a lost reply isn't stored twice" || fail "resend duplicated: $(wc -l < "$T/B/remote/events/alice.jsonl") lines"
+# a file that was replaced (it shrank) reuses byte offsets, but its new lines are new: they must still go through
+printf '{"ts": %s, "who": "alice", "session": "a2", "kind": "prompt"}\n' "$now" > "$T/A/events/alice.jsonl"
+on alice A "$AC" sync >/dev/null; on bob B "$AC" sync >/dev/null
+[ "$(wc -l < "$T/B/remote/events/alice.jsonl")" -eq 4 ] && pass "a replaced file's new lines aren't mistaken for resends" || fail "replaced file: $(wc -l < "$T/B/remote/events/alice.jsonl") lines"
+# a pull that died after appending but before saving its cursor: the next sync cuts the partial append back
+python3 -I - "$T/B" "$PORT" "$TOK" <<'PY'
+import json, os, sys, urllib.request
+st, port, tok = sys.argv[1:]; f = f"{st}/remote/events/alice.jsonl"; sf = f"{st}/sync.json"
+req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/log?after=0&limit=5000", headers={"Authorization": f"Bearer {tok}"})
+seq = [it["seq"] for it in json.load(urllib.request.urlopen(req))["items"] if it["data"].get("session") == "a2"][-1]
+# the state a pull leaves if it dies after appending alice's a2 line: size recorded before it, cursor before it
+lines = open(f).read().splitlines(True); assert '"a2"' in lines[-1], lines[-1]
+s = json.load(open(sf)); s["pending"] = {"remote/events/alice.jsonl": os.path.getsize(f) - len(lines[-1].encode())}
+s["cursor"] = seq - 1; json.dump(s, open(sf, "w"))
+PY
+on bob B "$AC" sync >/dev/null
+[ "$(wc -l < "$T/B/remote/events/alice.jsonl")" -eq 4 ] && ! grep -q pending "$T/B/sync.json" && pass "an interrupted pull is undone, then re-pulled once" || fail "interrupted pull: $(wc -l < "$T/B/remote/events/alice.jsonl") lines"
+# a channel backlog bigger than one history page, through the server's history (newest first, has_more, latest)
+for i in $(seq 1 250); do on alice A "$AC" merged "m$i" >/dev/null; done
+out=$(echo '{"session_id":"b1"}' | on bob B "$AC" hook-inbox | grep '^- ')
+[ "$(echo "$out" | wc -l | tr -d ' ')" = 250 ] && [ "$(echo "$out" | head -1)" = "- [alice] MERGED: m1" ] && [ "$(echo "$out" | tail -1)" = "- [alice] MERGED: m250" ] \
+  && pass "bob reads a 250-message backlog through the server in full, in order" || fail "server backlog: $(echo "$out" | wc -l) lines"
 out=$(AGENTCHAT_ENV_FILE=/nonexistent TEAMKIT_SERVER="http://127.0.0.1:$PORT" TEAMKIT_TOKEN=wrong AGENTCHAT_STATE="$T/C" AGENTCHAT_NAME=carol "$AC" sync 2>&1 || true)
 echo "$out" | grep -qi "401\|invalid_auth\|Unauthorized" && pass "sync with a wrong token says so" || fail "wrong-token sync: $out"
 echo "server: $n checks passed"

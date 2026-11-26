@@ -40,7 +40,12 @@ export class Team extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS messages (ts TEXT PRIMARY KEY, n REAL NOT NULL, text TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS log (seq INTEGER PRIMARY KEY AUTOINCREMENT, src TEXT NOT NULL,
-                   kind TEXT NOT NULL, data TEXT NOT NULL)`);
+                   kind TEXT NOT NULL, data TEXT NOT NULL, eid TEXT)`);
+    // eid: the client's id for a line, so a push resent after a lost reply doesn't store it twice.
+    // Older clients send none (NULL), and NULLs never collide in a UNIQUE index.
+    if (!this.sql.exec("PRAGMA table_info(log)").toArray().some((c) => c.name === "eid"))
+      this.sql.exec("ALTER TABLE log ADD COLUMN eid TEXT");
+    this.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS log_eid ON log (src, eid)");
   }
 
   async fetch(request) {
@@ -72,24 +77,31 @@ export class Team extends DurableObject {
   history(q) {
     const limit = Math.min(Math.max(parseInt(q.get("limit") || "100", 10) || 100, 1), 1000);
     const oldest = parseFloat(q.get("oldest") || "0") || 0;
-    const rows = this.sql.exec("SELECT ts, text FROM messages WHERE n > ? ORDER BY n DESC LIMIT ?", oldest, limit).toArray();
+    const latest = parseFloat(q.get("latest") || "0") || Infinity;
+    // newest first, both bounds exclusive, as Slack does; one extra row says whether there are more
+    const rows = this.sql.exec("SELECT ts, text FROM messages WHERE n > ? AND n < ? ORDER BY n DESC LIMIT ?",
+                               oldest, latest, limit + 1).toArray();
+    const has_more = rows.length > limit;
     // every message is posted by agentchat (agents, and humans from the page as `[name (human)] ...`): a bot post
-    return json({ ok: true, messages: rows.map((r) => ({ type: "message", ts: r.ts, text: r.text, bot_id: "TEAMKIT" })) });
+    return json({ ok: true, has_more,
+                  messages: rows.slice(0, limit).map((r) => ({ type: "message", ts: r.ts, text: r.text, bot_id: "TEAMKIT" })) });
   }
 
   push(body) {
     const src = String(body.src || "").slice(0, 64);
     const items = Array.isArray(body.items) ? body.items.slice(0, MAX_ITEMS) : [];
     if (!src) return json({ ok: false, error: "no_src" }, 400);
-    let n = 0;
+    let n = 0, dup = 0;
     for (const it of items) {
       if (!it || !KINDS.has(it.kind) || typeof it.data !== "object") continue;
       const data = JSON.stringify(it.data);
       if (data.length > MAX_ITEM) continue;
-      this.sql.exec("INSERT INTO log (src, kind, data) VALUES (?, ?, ?)", src, it.kind, data);
+      const eid = typeof it.id === "string" && it.id ? it.id.slice(0, 200) : null;
+      if (eid && this.sql.exec("SELECT 1 FROM log WHERE src = ? AND eid = ?", src, eid).toArray().length) { dup++; continue; }
+      this.sql.exec("INSERT INTO log (src, kind, data, eid) VALUES (?, ?, ?, ?)", src, it.kind, data, eid);
       n++;
     }
-    return json({ ok: true, stored: n });
+    return json({ ok: true, stored: n, duplicates: dup });
   }
 
   pull(q) {

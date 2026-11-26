@@ -16,9 +16,9 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path.endswith("conversations.history"):
-            ms = [m for m in MSGS if "oldest" not in q or float(m["ts"]) > float(q["oldest"])]
-            ms = sorted(ms, key=lambda m: -float(m["ts"]))[: int(q.get("limit", 100))]
-            self.reply({"ok": True, "messages": ms})
+            lo, hi, n = float(q.get("oldest", 0)), float(q.get("latest", "inf")), int(q.get("limit", 100))
+            ms = sorted((m for m in MSGS if lo < float(m["ts"]) < hi), key=lambda m: -float(m["ts"]))
+            self.reply({"ok": True, "messages": ms[:n], "has_more": len(ms) > n})
         elif u.path.endswith("users.info"):
             self.reply({"ok": True, "user": {"profile": {"display_name": "keon"}}})
         elif u.path.endswith("_human"):  # test helper: inject a human message

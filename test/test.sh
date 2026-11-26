@@ -179,7 +179,7 @@ import json,sys; t=json.load(sys.stdin); e=t['edges'][0]; b=[p for p in t['peopl
 assert 'bob' in e['readBy'] and {'fact':'results.score','v':1,'current':2,'status':'stale'} in b['assumes'], (e, b['assumes'])" && pass "/api/state: read receipts move once bob's agent reads the change" || fail "/api/state: read receipts move once bob's agent reads the change"
 lsof -nP -iTCP:$LP -sTCP:LISTEN 2>/dev/null | grep -q "127.0.0.1:$LP" && ! lsof -nP -iTCP:$LP -sTCP:LISTEN 2>/dev/null | grep -q "\*:$LP" && pass "serve listens on 127.0.0.1 only" || fail "serve listens on 127.0.0.1 only"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$LP/api/state")" = 403 ] && pass "serve refuses other Host names (DNS rebinding)" || fail "serve refuses other Host names (DNS rebinding)"
-curl -sf "http://127.0.0.1:$LP/" | grep -q 'sample.js' && curl -sf "http://127.0.0.1:$LP/feed.js" | grep -q 'team:update' && pass "serve serves ui/app" || fail "serve serves ui/app"
+curl -sf "http://127.0.0.1:$LP/" | grep 'sample.js' >/dev/null && curl -sf "http://127.0.0.1:$LP/feed.js" | grep 'team:update' >/dev/null && pass "serve serves ui/app" || fail "serve serves ui/app"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -d 'text=hi' "http://127.0.0.1:$LP/api/post")" = 415 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' -H 'Content-Type: application/json' -d '{"text":"hi"}' "http://127.0.0.1:$LP/api/post")" = 403 ] && pass "post refuses form posts and other origins" || fail "post refuses form posts and other origins"
 curl -sf -H 'Content-Type: application/json' -d '{"text":"OK to ship"}' "http://127.0.0.1:$LP/api/post" | grep -q '"posted": "\[alice (human)\] OK to ship"' && OUT=$(echo '{"session_id":"a9"}' | AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=alice "$AC" hook-inbox) && echo "$OUT" | grep -q "\[alice (human)\] OK to ship" && pass "post from the page reaches the channel as the human, and their own agent sees it" || fail "post from the page reaches the channel as the human, and their own agent sees it"
 python3 -I - "$KIT" "$ES" "$L" <<'PY' && pass "team.json snapshot; local_team() builds TEAM without Slack; need ids are stable" || fail "team.json snapshot; local_team() builds TEAM without Slack; need ids are stable"
@@ -198,4 +198,16 @@ assert ids(t1) == ids(t2) and len(ids(t1)) == len(t1["needs"]), (ids(t1), ids(t2
 # wait, and her post answered bob's question, so those two are gone
 assert [k for k in ids(snap) if k.startswith("stale-")] == list(ids(t1)) and len(ids(t1)) == 1, (ids(snap), ids(t1))
 PY
+
+# a backlog bigger than one history page (200): every message arrives, oldest first, and the commit gate too
+echo '{"session_id":"big"}' | AGENTCHAT_NAME=bob "$AC" hook-inbox >/dev/null   # cursor at the channel's end
+for i in $(seq 1 450); do curl -s "$AGENTCHAT_API/_human?text=b$i" >/dev/null; done
+OUT=$(echo '{"session_id":"big"}' | AGENTCHAT_NAME=bob "$AC" hook-inbox | grep '^- ')
+[ "$(echo "$OUT" | wc -l | tr -d ' ')" = 450 ] && [ "$(echo "$OUT" | head -1)" = "- [keon (human)] b1" ] && [ "$(echo "$OUT" | tail -1)" = "- [keon (human)] b450" ] \
+  && pass "inbox reads a 450-message backlog in full, in order (3 history pages)" || fail "backlog: $(echo "$OUT" | wc -l) lines, $(echo "$OUT" | head -1)"
+OUT=$(echo '{"session_id":"big"}' | AGENTCHAT_NAME=bob "$AC" hook-inbox); [ -z "$OUT" ] && pass "after the backlog, nothing is shown twice" || fail "backlog repeated: $OUT"
+for i in $(seq 1 250); do curl -s "$AGENTCHAT_API/_human?text=g$i" >/dev/null; done
+OUT=$(echo '{"session_id":"big","tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' | AGENTCHAT_NAME=bob "$AC" hook-guard)
+python3 -I -c 'import json,sys; r=json.loads(sys.argv[1])["hookSpecificOutput"]["permissionDecisionReason"]; assert "- [keon (human)] g1\n" in r and "- [keon (human)] g250\n" in r and r.count("\n- ") == 250, r[:300]' "$OUT" \
+  && pass "the commit gate holds with all 250 unread messages, not just the newest page" || fail "gate backlog: ${OUT:0:300}"
 echo "all passed"

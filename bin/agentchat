@@ -33,6 +33,7 @@ Live page:
 
 Stdlib only. Config comes from the environment or <kit>/.env.
 """
+import hashlib
 import json
 import os
 import re
@@ -161,23 +162,52 @@ def safe(name):
     return re.sub(r"[^A-Za-z0-9_.-]", "_", name)[:120] or "default"
 
 
-def fetch_new(cursor_name, backlog=10, timeout=5):
-    """Messages after the cursor, oldest first; moves the cursor. First call returns the last `backlog`."""
+HISTORY_PAGE = 200   # messages per conversations.history call (Slack's recommended maximum)
+HISTORY_PAGES = 10   # pages read before giving up on the rest of a backlog (and saying so)
+
+
+def history_after(oldest, timeout=5, budget=None):
+    """Every message after `oldest`, newest first. History pages come newest first, so a backlog bigger
+    than a page is read by walking `latest` back until a page comes up short. Returns (messages, complete).
+    budget: seconds for all pages together. Hooks have a hard time limit and a killed hook says nothing, so
+    running out raises TimeoutError instead, which the caller reports (the cursor hasn't moved)."""
+    msgs, latest = [], None
+    end = time.monotonic() + budget if budget else None
+    for _ in range(HISTORY_PAGES):
+        params = {"channel": channel(), "limit": HISTORY_PAGE, "oldest": oldest}
+        if latest:
+            params["latest"] = latest
+        left = end - time.monotonic() if end else timeout
+        if left <= 0.2:
+            raise TimeoutError(f"reading a {len(msgs)}+ message backlog took too long")
+        body = slack("conversations.history", params, timeout=min(timeout, left))
+        page = body.get("messages", [])
+        msgs += page
+        if not page or not body.get("has_more", len(page) >= HISTORY_PAGE):
+            return msgs, True
+        latest = min((m["ts"] for m in page), key=float)
+    return msgs, False
+
+
+def fetch_new(cursor_name, backlog=10, timeout=5, budget=None):
+    """Messages after the cursor, oldest first; moves the cursor. First call returns the last `backlog`.
+    The cursor moves only after the whole backlog was read, so a failed read loses nothing."""
     STATE.mkdir(parents=True, exist_ok=True)
     cur = STATE / f"cursor-{safe(cursor_name)}.ts"
-    params = {"channel": channel(), "limit": 50}
+    complete = True
     if cur.exists():
-        params["oldest"] = cur.read_text().strip()
+        msgs, complete = history_after(cur.read_text().strip(), timeout, budget)
     elif backlog == 0:
         cur.write_text(f"{time.time():.6f}")
         return []
     else:
-        params["limit"] = backlog
-    msgs = slack("conversations.history", params, timeout=timeout).get("messages", [])
+        msgs = slack("conversations.history", {"channel": channel(), "limit": backlog}, timeout=timeout).get("messages", [])
     if msgs:
         cur.write_text(max((m["ts"] for m in msgs), key=float))
     msgs.sort(key=lambda m: float(m["ts"]))
-    out, seen, mine = [], [], f"[{me()}] " if me() else None
+    out = [] if complete else [f"[agentchat] (over {HISTORY_PAGE * HISTORY_PAGES} messages since this was last "
+                               "read: older ones aren't shown; scroll back in the channel for them)"]
+    seen, mine = [], f"[{me()}] " if me() else None
     for m in msgs:
         line = msg_line(m, timeout)
         if line:
@@ -268,19 +298,21 @@ def server_call(path, body=None, params=None, timeout=5):
 
 
 def new_lines(path, off):
-    """Complete JSON lines after byte `off` (at most SYNC_LINES), and the offset after the last one."""
+    """Complete JSON lines after byte `off` (at most SYNC_LINES) as (id, line), and the offset after the last
+    one. The id (byte offset + content hash) is the same every time a line is read, so the server can drop a
+    line it already has: a push whose reply got lost is resent without landing twice."""
     with open(path, "rb") as f:
         f.seek(off)
         chunk = f.read()
     out, pos = [], off
     for raw in chunk.split(b"\n")[:-1][:SYNC_LINES]:   # the last piece is an unfinished line, or empty
-        pos += len(raw) + 1
+        start, pos = pos, pos + len(raw) + 1
         try:
             d = json.loads(raw)
         except ValueError:
             continue
         if isinstance(d, dict):
-            out.append(d)
+            out.append((f"{start}:{hashlib.sha1(raw).hexdigest()[:12]}", d))
     return out, pos
 
 
@@ -313,7 +345,8 @@ def sync(timeout=5):
             continue
         items, pos = new_lines(f, off)
         if items:
-            server_call("/v1/log", {"src": src, "items": [{"kind": kind, "data": d} for d in items]}, timeout=timeout)
+            server_call("/v1/log", {"src": src, "items": [{"kind": kind, "id": f"{key}@{i}", "data": d} for i, d in items]},
+                        timeout=timeout)
         offs[key] = pos
         save()
     for f in sorted((STATE / "usage").glob("*.json")):
@@ -323,11 +356,19 @@ def sync(timeout=5):
         except (OSError, ValueError):
             continue
         if offs.get(key) != mt and isinstance(d, dict):
-            server_call("/v1/log", {"src": src, "items": [{"kind": "usage", "data": {**d, "who": f.stem}}]}, timeout=timeout)
+            server_call("/v1/log", {"src": src, "items": [{"kind": "usage", "id": f"{key}@{mt}", "data": {**d, "who": f.stem}}]},
+                        timeout=timeout)
             offs[key] = mt
             save()
 
     remote = STATE / "remote"
+    # A pull appends to several files and then saves its cursor. If it died in between, the next pull would
+    # append the same lines again, so it records each file's size first and a later sync cuts them back.
+    for name, size in (st.pop("pending", None) or {}).items():
+        try:
+            os.truncate(STATE / name, size)
+        except OSError:
+            pass
     for _ in range(50):
         out = server_call("/v1/log", params={"after": st.get("cursor", 0), "except": src, "limit": 2000}, timeout=timeout)
         appends = {}
@@ -341,11 +382,14 @@ def sync(timeout=5):
             elif kind == "usage":
                 (remote / "usage").mkdir(parents=True, exist_ok=True)
                 (remote / "usage" / f"{who}.json").write_text(json.dumps({k: v for k, v in d.items() if k != "who"}))
+        st["pending"] = {str(f.relative_to(STATE)): f.stat().st_size if f.exists() else 0 for f in appends}
+        save()
         for f, rows in appends.items():
             f.parent.mkdir(parents=True, exist_ok=True)
             with open(f, "a") as fh:
                 fh.write("".join(json.dumps(r) + "\n" for r in rows))
         st["cursor"] = out.get("next", st.get("cursor", 0))
+        st.pop("pending", None)
         save()
         if len(out.get("items", [])) < 2000:
             break
@@ -434,7 +478,7 @@ def cmd_hook_inbox():
         data = json.load(sys.stdin)
         session = data.get("session_id") or "unknown"
         log_event(data, "prompt")
-        lines = fetch_new(f"session-{session}")
+        lines = fetch_new(f"session-{session}", budget=7)   # the hook has 10s
     except Exception as e:
         try:
             if channel_configured() and every(f"fail-{session}", FAIL_NOTE_EVERY):
@@ -464,7 +508,7 @@ def cmd_hook_midturn():
     parts = [unchecked_note(session)]   # before the 30s throttle: the gate's warning can't wait
     try:
         if every(f"midturn-{session}", MIDTURN_EVERY):
-            lines = fetch_new(f"session-{session}", timeout=2.5)
+            lines = fetch_new(f"session-{session}", timeout=2.5, budget=3)   # the hook has 5s
             if lines:
                 delivered(session, "midturn", lines)
                 msgs = "\n".join(f"- {line}" for line in lines)
@@ -637,7 +681,7 @@ def unread_for_gate(session):
     if not channel_configured():
         return [], None
     try:
-        return fetch_new(f"session-{session}", timeout=2.5), None  # history + a 1s name lookup < 5s hook
+        return fetch_new(f"session-{session}", timeout=2.5, budget=5), None  # the hook has 8s
     except Exception as e:
         return [], clip(str(e) or type(e).__name__, 120)
 
