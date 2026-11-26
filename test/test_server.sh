@@ -71,6 +71,18 @@ s["cursor"] = seq - 1; json.dump(s, open(sf, "w"))
 PY
 on bob B "$AC" sync >/dev/null
 [ "$(wc -l < "$T/B/remote/events/alice.jsonl")" -eq 4 ] && ! grep -q pending "$T/B/sync.json" && pass "an interrupted pull is undone, then re-pulled once" || fail "interrupted pull: $(wc -l < "$T/B/remote/events/alice.jsonl") lines"
+# one sync at a time per state dir (every session's status line runs it): a second one stands aside, the next one catches up
+printf '{"ts": %s, "who": "alice", "session": "a3", "kind": "prompt"}\n' "$now" >> "$T/A/events/alice.jsonl"
+python3 -I - "$T/A/sync.lock" "$AC" "http://127.0.0.1:$PORT" "$TOK" "$T/A" <<'PY' && on bob B "$AC" sync >/dev/null && ! grep -q '"a3"' "$T/B/remote/events/alice.jsonl" \
+  && on alice A "$AC" sync >/dev/null && on bob B "$AC" sync >/dev/null && grep -q '"a3"' "$T/B/remote/events/alice.jsonl" \
+  && pass "a sync that finds another running stands aside, and the next one sends the line" || fail "sync lock"
+import fcntl, os, subprocess, sys
+lockf, ac, srv, tok, st = sys.argv[1:]
+with open(lockf, "a") as f:
+    fcntl.flock(f, fcntl.LOCK_EX)
+    env = dict(os.environ, AGENTCHAT_ENV_FILE="/nonexistent", TEAMKIT_SERVER=srv, TEAMKIT_TOKEN=tok, AGENTCHAT_STATE=st, AGENTCHAT_NAME="alice")
+    subprocess.run([ac, "sync"], env=env, check=True, timeout=30)   # returns at once without pushing
+PY
 # a channel backlog bigger than one history page, through the server's history (newest first, has_more, latest)
 for i in $(seq 1 250); do on alice A "$AC" merged "m$i" >/dev/null; done
 out=$(echo '{"session_id":"b1"}' | on bob B "$AC" hook-inbox | grep '^- ')

@@ -110,6 +110,7 @@ held() { echo "$1" | grep -q '"deny"' && echo "$1" | grep -q "$2"; }
 echo b3 > orch.py
 held "$(gl 'git add -A && git commit -m "orch: tidy"')" "has no .Assumes:. line" && pass "gate: holds a commit with no Assumes: line" || fail "gate: no Assumes: $(gl 'git add -A && git commit -m "orch: tidy"')"
 held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@1"')" "results.score@1 (the contract has @2)" && pass "gate: holds a commit that assumes an old version" || fail "gate: old version"
+held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@99"')" "results.score@99 (the contract has @2)" && pass "gate: holds a commit naming a version the contract doesn't have yet" || fail "gate: ahead version"
 held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.scor@2"')" "isn't in CONTRACT.md" && pass "gate: holds a commit naming a fact the contract doesn't have" || fail "gate: unknown fact"
 [ -z "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@2, sandbox.fork@3"')" ] && [ -z "$(gl 'git commit -am "util: x" -m "Assumes: none"')" ] && pass "gate: current versions and Assumes: none go through" || fail "gate: current versions"
 HD=$'git commit -am "$(cat <<\'EOF\'\norch: tidy\n\nAssumes: results.score@2\nEOF\n)"'

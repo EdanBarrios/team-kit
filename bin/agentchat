@@ -44,6 +44,7 @@ Live page:
 
 Stdlib only. Config comes from the environment or <kit>/.env.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -350,6 +351,21 @@ def sync(timeout=5):
     if not server():
         return
     STATE.mkdir(parents=True, exist_ok=True)
+    # One sync at a time per state dir: every Claude Code session's status line runs it, and two at once would
+    # both push the same lines and both append the same pulled lines. Busy means another sync is doing the work.
+    lock = open(STATE / "sync.lock", "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return
+    try:
+        _sync(timeout)
+    finally:
+        lock.close()   # closing releases the lock
+
+
+def _sync(timeout):
     sf, src = STATE / "sync.json", machine_id()
     try:
         st = json.loads(sf.read_text())
@@ -805,12 +821,17 @@ def message_hold(root, message, planned):
     named = FACT.findall(m.group(1))
     unknown = [f"{n}@{v}" for n, v in named if n not in facts]
     old = [f"{n}@{v} (the contract has @{facts[n]})" for n, v in named if n in facts and int(v) < facts[n]]
+    ahead = [f"{n}@{v} (the contract has @{facts[n]})" for n, v in named if n in facts and int(v) > facts[n]]
     if unknown:
         return ("assumes-stale", f"`Assumes:` names {', '.join(unknown)}, which isn't in CONTRACT.md. Check the "
                 "fact's id against its heading there.")
     if old:
         return ("assumes-stale", f"`Assumes:` names an older version: {', '.join(old)}. Re-read that section of "
                 "CONTRACT.md, make the change work with the current version, then name it.")
+    if ahead:   # a version the contract doesn't define yet: a typo, or a bump that isn't in this commit
+        return ("assumes-stale", f"`Assumes:` names a version CONTRACT.md doesn't have: {', '.join(ahead)}. If this "
+                "commit changes that interface, bump its heading in CONTRACT.md in the same commit; otherwise name "
+                "the current version.")
     try:
         head = git("-C", root, "show", "HEAD:CONTRACT.md")
     except subprocess.CalledProcessError:
