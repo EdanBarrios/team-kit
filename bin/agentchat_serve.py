@@ -268,9 +268,10 @@ def contract_text_facts(text, ac):
     return sum(facts_from_text(text or "", ac).values())
 
 
-def build_state(events, deliveries, repo, messages, now=None, name="", env=None, usage=None):
+def build_state(events, deliveries, repo, messages, now=None, name="", env=None, usage=None, me_verified=False):
     """The TEAM object. events/deliveries: lists of dicts from the spool. repo: project root or None.
-    messages: [(slack message, line as agents saw it)], newest first."""
+    messages: [(slack message, line as agents saw it)], newest first. me_verified: this machine syncs with
+    its own member token (its own lines never come back from the server, so they carry no mark)."""
     now = now or time.time()
     env = env if env is not None else os.environ
     warnings = []
@@ -317,11 +318,18 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             warnings.append(f"git: {str(e)[:120]}")
 
     # posts, newest first, with read receipts
+    # Who's verified: only once the team uses member tokens on the team-kit server (any line the server
+    # vouched for). On Slack, or with the shared token only, nothing is marked either way: no noise.
+    members = bool(me_verified) or any(m.get("verified") is True for m, _ in messages) \
+        or any(e.get("verified") is True for e in events)
+
     posts, line_of = [], {}
     for m, line in messages[:POSTS_LIMIT]:
         p = parse_post(m, line)
         ts = float(m.get("ts", 0))
         p = {"id": m.get("ts", ""), "ts": ts, "time": clock(ts), **p}
+        if members:   # the server matched the name in this post to the member token that sent it
+            p["verified"] = m.get("verified") is True
         line_of[p["id"]] = line
         rb = [n for n in names if n == p["who"] and not p.get("human") or line in read.get(n, ())]
         p["readBy"] = rb
@@ -380,6 +388,8 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                   "since": span(now - since), "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
                   "summary": summary, "files": flist, "assumes": assumes, "unread": unread,
                   "lastSeen": ago(evs[-1]["ts"], now)}
+        if members:   # their newest line came in on their own member token (or it's us, syncing on ours)
+            person["verified"] = (n == name and bool(me_verified)) or evs[-1].get("verified") is True
         u = (usage or {}).get(n)
         if u and now - u.get("at", 0) < 900:   # only a recent reading: windows reset and sessions end
             person["usage"] = {k: u[k] for k in ("fiveHour", "resetsAt", "sevenDay") if u.get(k) is not None}
@@ -518,6 +528,8 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
     team = {"source": "live", "project": env.get("AGENTCHAT_PROJECT") or (Path(repo).name if repo else ""),
             "now": clock(now), "me": name, "people": people, "areas": areas, "edges": edges, "needs": needs,
             "posts": posts, "changes": changes, "stats": stats}
+    if members:
+        team["members"] = True
     if env.get("AGENTCHAT_EVENT"):
         team["event"] = env["AGENTCHAT_EVENT"]
     for key, var in (("deadline", "AGENTCHAT_DEADLINE"), ("freeze", "AGENTCHAT_FREEZE")):
@@ -684,7 +696,8 @@ def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
         return [area_of[m.group(1).lower()]] if m and m.group(1).lower() in area_of else []
 
     for i, p in enumerate(posts):
-        k, base = p.get("kind"), {"id": f"post-{p['id']}", "ts": p["ts"], "who": p["who"]}
+        k, base = p.get("kind"), {"id": f"post-{p['id']}", "ts": p["ts"], "who": p["who"],
+                                  **({"verified": p["verified"]} if "verified" in p else {})}
         if k == "merged":
             # an agent's MERGED post for a commit already listed from git says the same thing
             if any(c["who"] == p["who"] and -120 <= p["ts"] - c["ts"] < 1800 for c in merges):
@@ -766,6 +779,15 @@ def cached_channel(states):
     return [(m, m["line"]) for m in sorted(keep.values(), key=lambda m: -float(m["ts"]))]
 
 
+def synced_as(state_dir):
+    """The member this machine last synced as (the server's word, in STATE/sync.json), or None."""
+    try:
+        a = json.loads((Path(state_dir) / "sync.json").read_text()).get("actor")
+        return a if isinstance(a, str) and a else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def read_usage(states):
     """{person: {fiveHour, resetsAt, sevenDay, at}} from STATE/usage/<person>.json (written by the status line)."""
     out = {}
@@ -813,7 +835,8 @@ def local_team(repo=None, states=None, now=None, write=False):
         except (subprocess.CalledProcessError, OSError):
             repo = None
     events, deliveries = gather(states)
-    team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me(), usage=read_usage(states))
+    team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me(), usage=read_usage(states),
+                       me_verified=synced_as(states[0]) == ac.me())
     team["builtAt"] = round(now or time.time(), 3)
     b = branch_view(states[0], [p["id"] for p in team["people"]], now or time.time())
     if b:
@@ -962,7 +985,8 @@ class Live:
             events, deliveries = gather(self.states, self.spool)
             now = time.time()
             team = build_state(events, deliveries, self.repo, cached_channel(self.states),
-                               now=now, name=AC.me(), usage=read_usage(self.states))
+                               now=now, name=AC.me(), usage=read_usage(self.states),
+                               me_verified=synced_as(self.states[0]) == AC.me())
             team["builtAt"] = round(now, 3)
             if self.slack_error:
                 team.setdefault("warnings", []).append(f"channel: {self.slack_error}")

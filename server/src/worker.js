@@ -102,7 +102,7 @@ export class Team extends DurableObject {
       if (p === "/api/conversations.history") return this.history(url.searchParams);
       if (p === "/api/users.info") return json({ ok: true, user: { profile: { display_name: "someone" } } });
       if (p === "/v1/log" && request.method === "POST") return this.push(await request.json(), actor);
-      if (p === "/v1/log") return this.pull(url.searchParams);
+      if (p === "/v1/log") return this.pull(url.searchParams, actor);
     } catch (e) {
       return json({ ok: false, error: "bad_request" }, 400);
     }
@@ -183,8 +183,12 @@ export class Team extends DurableObject {
     let n = 0, dup = 0;
     for (const it of items) {
       if (!it || !KINDS.has(it.kind) || typeof it.data !== "object" || it.data === null) continue;
-      // a member's lines are theirs: `who` comes from the token, whatever the line says
-      const data = JSON.stringify(actor ? { ...it.data, who: actor } : it.data);
+      // a member's lines are theirs: `who` comes from the token, whatever the line says. `verified` is the
+      // server's word alone (from the actor column on the way out), so a sender can't claim it.
+      const d = { ...it.data };
+      delete d.verified;
+      if (actor) d.who = actor;
+      const data = JSON.stringify(d);
       if (data.length > MAX_ITEM) continue;
       // a member's ids are scoped to them, so nobody can block another member's lines by guessing their ids
       const raw = typeof it.id === "string" && it.id ? it.id.slice(0, 200) : null;
@@ -196,7 +200,8 @@ export class Team extends DurableObject {
     return json({ ok: true, stored: n, duplicates: dup });
   }
 
-  pull(q) {
+  // `caller`: the member pulling (null for the shared token), so a machine knows whether its own lines are vouched for
+  pull(q, actor) {
     const after = parseInt(q.get("after") || "0", 10) || 0;
     const limit = Math.min(Math.max(parseInt(q.get("limit") || "1000", 10) || 1000, 1), 5000);
     const except = q.get("except") || "";
@@ -205,7 +210,7 @@ export class Team extends DurableObject {
     const top = this.sql.exec("SELECT MAX(seq) AS s FROM log").one().s || 0;
     // `next` moves past everyone's lines, our own included, so a machine never re-reads what it skipped
     const next = rows.length === limit ? rows[rows.length - 1].seq : Math.max(after, top);
-    return json({ ok: true, next, items: rows.map((r) => (
+    return json({ ok: true, next, caller: actor, items: rows.map((r) => (
       { seq: r.seq, src: r.src, kind: r.kind, data: JSON.parse(r.data), actor: r.actor || null })) });
   }
 }

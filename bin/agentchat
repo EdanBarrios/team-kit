@@ -240,7 +240,8 @@ CHANNEL_KEEP = 50  # messages kept in STATE/channel.json
 
 def remember_channel(seen, state=None):
     """Keep the newest channel messages read so far in STATE/channel.json, so the Live page's state (and the
-    status line) can be built without calling Slack: {"messages": [{ts, line, bot, user?}], newest first}.
+    status line) can be built without calling Slack: {"messages": [{ts, line, bot, user?, verified?}], newest
+    first}. verified is the team-kit server's word on whether a member token sent it (absent on Slack).
     Never raises."""
     try:
         state = Path(state or STATE)
@@ -253,7 +254,8 @@ def remember_channel(seen, state=None):
             return
         for m, line in seen:
             keep[m["ts"]] = {"ts": m["ts"], "line": line, "bot": bool(m.get("bot_id")),
-                             **({"user": m["user"]} if m.get("user") else {})}
+                             **({"user": m["user"]} if m.get("user") else {}),
+                             **({"verified": m["verified"] is True} if "verified" in m else {})}
         msgs = sorted(keep.values(), key=lambda m: -float(m["ts"]))[:CHANNEL_KEEP]
         tmp = state / f".channel.{os.getpid()}.tmp"
         tmp.write_text(json.dumps({"savedAt": round(time.time(), 3), "messages": msgs}))
@@ -396,8 +398,12 @@ def sync(timeout=5):
     for _ in range(50):
         out = server_call("/v1/log", params={"after": st.get("cursor", 0), "except": src, "limit": 2000}, timeout=timeout)
         appends = {}
+        st["actor"] = out.get("caller")   # whose member token this machine syncs with (None: the shared token)
         for it in out.get("items", []):
-            d, kind = it.get("data") or {}, it.get("kind")
+            d, kind = dict(it.get("data") or {}), it.get("kind")
+            d.pop("verified", None)   # only the server vouches: a line marked verified by its sender isn't
+            if it.get("actor") and it["actor"] == str(d.get("who") or "").lower():
+                d["verified"] = True   # the server matched this line's name to the member token that sent it
             who = safe(str(d.get("who") or "unknown").lower())
             if kind == "event":
                 appends.setdefault(remote / "events" / f"{who}.jsonl", []).append(d)
@@ -405,7 +411,7 @@ def sync(timeout=5):
                 appends.setdefault(remote / "deliveries.jsonl", []).append(d)
             elif kind == "usage":
                 (remote / "usage").mkdir(parents=True, exist_ok=True)
-                (remote / "usage" / f"{who}.json").write_text(json.dumps({k: v for k, v in d.items() if k != "who"}))
+                (remote / "usage" / f"{who}.json").write_text(json.dumps({k: v for k, v in d.items() if k not in ("who", "verified")}))
         st["pending"] = {str(f.relative_to(STATE)): f.stat().st_size if f.exists() else 0 for f in appends}
         save()
         for f, rows in appends.items():

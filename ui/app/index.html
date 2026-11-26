@@ -257,6 +257,11 @@ button { cursor: pointer; }
 .post .txt .k-merged { color: var(--pass); } .post .txt .k-contract { color: var(--halo); }
 .post .txt .k-blocked { color: var(--need); } .post .txt .k-resolved { color: var(--ink-3); }
 .post .txt .k-held, .post .txt .k-touched, .post .txt .k-unchecked { color: var(--clash); }
+.vf { display: inline-flex; vertical-align: -2px; margin-left: 4px; color: var(--ink-2); }
+.vf .i { width: 14px; height: 14px; stroke-width: 2; margin: 0; }
+.post .txt .vf .i { margin-right: 0; }
+.uv { margin-left: 6px; padding: 1px 6px; border-radius: 8px; font-size: 12px; font-weight: 500; color: var(--ink-3);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); vertical-align: 1px; }
 .post .end { display: inline-flex; gap: 6px; align-items: center; }
 .ar { font: inherit; font-size: 12px; font-weight: 500; color: #fff; padding: 2px 9px; border-radius: 999px; border: 0;
   background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); white-space: nowrap; }
@@ -573,9 +578,17 @@ button { cursor: pointer; }
     file: '<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>',
     term: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 14.5H16"/>',
     help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5M12 16.5v.01"/>',
-    gauge: '<path d="M4.5 17a8 8 0 1 1 15 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/>'
+    gauge: '<path d="M4.5 17a8 8 0 1 1 15 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/>',
+    shield: '<path d="M12 3.5l7 2.8v5.4c0 4.1-2.9 7.4-7 8.8-4.1-1.4-7-4.7-7-8.8V6.3z"/><path d="M9 12l2.2 2.2L15.2 10"/>'
   };
   function icon(n) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[n] + '</svg>'; }
+  // who's verified: only when the team uses member tokens (T.members); on Slack or the shared token, nothing.
+  // Verified means the team-kit server matched the name to that person's own token, not that the work is right.
+  function vmark(x, name) {
+    if (!T.members || x.verified == null) return "";
+    return x.verified
+      ? '<span class="vf" role="img" aria-label="Verified" title="Verified: the server matched this name to ' + esc(name) + '’s own member token">' + icon("shield") + '</span>'
+      : '<span class="uv" title="Unverified: sent with the shared team token, so the name is whatever the sender wrote">Unverified</span>'; }
 
   // people: near-greys told apart mostly by lightness, with a hint of hue (rose, sage, slate); the initial
   // on every avatar carries identity too, so colour never has to do it alone
@@ -633,7 +646,7 @@ button { cursor: pointer; }
       var unread = p.unread.length ? '<span class="unread chip soft">' + p.unread.length + ' unread</span>' : "";
       var flag = p.flag ? '<p class="flag ' + p.flag.kind + '">' + icon(p.flag.kind === "unread" ? "eyeoff" : p.flag.kind === "usage" ? "gauge" : p.flag.kind === "unpushed" ? "ship" : "warn") + '<span>' + esc(p.flag.text) + '</span></p>' : "";
       return '<button type="button" class="person" data-person="' + p.id + '" aria-expanded="false" aria-controls="drawer">' + av(p.id, "xl") +
-        '<span><span class="nm"><b>' + esc(p.name) + '</b>' + chip(p) + '</span>' +
+        '<span><span class="nm"><b>' + esc(p.name) + (p.verified ? vmark(p, p.name) : "") + '</b>' + chip(p) + '</span>' +
         '<p class="sum">' + esc(p.summary) + '</p>' + flag + '</span>' +
         '<span class="meta">' + esc(p.since) + '<br>' + useTag(p) + (unread ? '<br>' + unread : "") + '</span></button>';
     }).join("");
@@ -695,7 +708,7 @@ button { cursor: pointer; }
   function areaChips(c) { return (c.areas || []).filter(function (id) { return A[id]; }).map(function (id) {
     return '<button type="button" class="ar" data-area="' + esc(id) + '" aria-controls="drawer" aria-expanded="false">' + esc(title(id)) + '</button>'; }).join(""); }
   function changeRow(c, fresh) {
-    var who = '<b>' + esc(c.who) + '</b>', agent = '<b>' + esc(c.who) + '’s agent</b>', k = c.kind, text, end = "";
+    var vm = vmark(c, c.who), who = '<b>' + esc(c.who) + '</b>' + vm, agent = '<b>' + esc(c.who) + '’s agent</b>' + vm, k = c.kind, text, end = "";
     if (k === "merged") { text = who + ' merged ' + esc(c.title); end = areaChips(c) || (c.nfiles ? '<span class="tag none">' + c.nfiles + ' file' + (c.nfiles === 1 ? "" : "s") + '</span>' : ""); }
     else if (k === "contract") { text = who + ' changed <span class="fact">' + esc(c.fact) + '</span>' + esc(c.title); end = c.readBy ? receipts(c.readBy, c.notReadBy || []) : ""; }
     else if (k === "blocked") { text = agent + ' is blocked on ' + esc(c.askedOf) + ': ' + esc(c.title);
@@ -846,7 +859,7 @@ button { cursor: pointer; }
   function fstatus(x) { var s = FSTATUS[x.status]; return typeof s === "function" ? s(x) : s; }
   function personBody(p) {
     var unread = p.unread.map(function (id) { var m = T.posts.filter(function (x) { return x.id === id; })[0];
-      return '<div class="msg"><span class="fact">' + esc(m.fact || "") + '</span> ' + esc(m.text) + '<small>From ' + esc(m.who) + '’s agent at ' + esc(m.time) + '</small></div>'; }).join("");
+      return '<div class="msg"><span class="fact">' + esc(m.fact || "") + '</span> ' + esc(m.text) + '<small>From ' + esc(m.who) + '’s agent at ' + esc(m.time) + vmark(m, m.who) + '</small></div>'; }).join("");
     return '<div class="sec"><h3>Now</h3><p class="big">' + esc(p.summary) + '</p></div>' +
       (unread ? '<div class="sec"><h3>Unread</h3>' + unread + '</div>' : "") +
       '<div class="sec"><h3>Files</h3>' + p.files.map(function (x) {

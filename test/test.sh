@@ -191,6 +191,8 @@ LP=$((PORT + 2)); export AGENTCHAT_DEADLINE=23:59
 AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=alice "$AC" serve --port $LP --repo "$L" --state "$ES" >/dev/null 2>&1 & SRV3=$!
 for i in $(seq 1 50); do curl -sf "http://127.0.0.1:$LP/api/state" >/dev/null && break; sleep 0.1; done
 curl -sf "http://127.0.0.1:$LP/api/state" > "$T/state.json" && python3 -I "$KIT/test/check_state.py" "$T/state.json" && pass "/api/state has the sample.js TEAM shape" || fail "/api/state has the sample.js TEAM shape"
+python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); assert t["posts"] and "members" not in t and not any("verified" in x for x in t["posts"] + t["people"] + t["changes"]), t.get("members")' "$T/state.json" \
+  && pass "on Slack nothing is marked verified or unverified" || fail "Slack mode shows verified marks"
 python3 -I - "$T/state.json" <<'PY' && pass "/api/state: states, collision, stale, unread fact, needs, recent changes" || fail "/api/state: states, collision, stale, unread fact, needs, recent changes"
 import json, sys
 t = json.load(open(sys.argv[1])); P = {p["id"]: p for p in t["people"]}

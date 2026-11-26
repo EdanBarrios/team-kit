@@ -97,6 +97,42 @@ mkdir -p "$T/MA/events"; printf '{"ts": %s, "who": "mallory", "session": "m9", "
 asA alice "$AC" sync >/dev/null && on bob B "$AC" sync >/dev/null
 grep -q '"session": "m9"' "$T/B/remote/events/alice.jsonl" && [ ! -e "$T/B/remote/events/mallory.jsonl" ] && pass "a member's events carry her name, whatever the line says" || fail "event who: $(ls "$T/B/remote/events")"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ATOK" "$U/v1/members")" = 403 ] && pass "a member token can't manage members" || fail "member managed members"
+# verified, end to end: the page marks what the server vouched for, and only the server can vouch
+later=$(python3 -c "print($now + 5)")
+mkdir -p "$T/MA/events"; printf '{"ts": %s, "who": "alice", "session": "m10", "kind": "prompt"}\n' "$later" > "$T/MA/events/alice.jsonl"
+asA alice "$AC" sync >/dev/null
+curl -s -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+  -d '{"src":"spoof","items":[{"kind":"event","id":"s1","data":{"ts":'"$later"',"who":"zed","session":"z1","kind":"prompt","verified":true}}]}' "$U/v1/log" >/dev/null
+on bob B "$AC" sync >/dev/null; echo '{"session_id":"b1"}' | on bob B "$AC" hook-inbox >/dev/null
+python3 -I - "$KIT" "$T" "$PORT" "$TOK" <<'PY' && pass "verified on the page: alice's member post and person, shared-token posts unverified, a sender can't claim it" || fail "verified page"
+import importlib.util, json, os, sys
+from importlib.machinery import SourceFileLoader
+kit, T, port, tok = sys.argv[1:]
+os.environ.update(AGENTCHAT_ENV_FILE="/nonexistent", TEAMKIT_SERVER=f"http://127.0.0.1:{port}", TEAMKIT_TOKEN=tok)
+def load(name, path):
+    loader = SourceFileLoader(name, path); spec = importlib.util.spec_from_loader(name, loader)
+    m = importlib.util.module_from_spec(spec); loader.exec_module(m); return m
+ac = load("agentchat", f"{kit}/bin/agentchat"); sv = load("agentchat_serve", f"{kit}/bin/agentchat_serve.py"); sv.AC = ac
+zed = [json.loads(l) for l in open(f"{T}/B/remote/events/zed.jsonl")]
+assert zed and not any("verified" in e for e in zed), zed          # the sender said verified; the server didn't
+al = [json.loads(l) for l in open(f"{T}/B/remote/events/alice.jsonl")]
+assert any(e.get("verified") is True and e["session"] == "m10" for e in al), al
+assert not any(e.get("verified") for e in al if e["session"] in ("a1", "a2")), al   # pushed on the shared token
+t = sv.local_team(repo=None, states=[f"{T}/B", f"{T}/B/remote"])
+assert t.get("members") is True, "members mode"
+P = {p["text"]: p for p in t["posts"]}
+assert P["web: on her own token"]["verified"] is True, P["web: on her own token"]
+assert P["shared"]["verified"] is False, P["shared"]
+people = {p["id"]: p for p in t["people"]}
+assert people["alice"]["verified"] is True and people["zed"]["verified"] is False, people
+ch = [c for c in t["changes"] if c.get("title") == "web: on her own token"]
+assert ch and ch[0]["verified"] is True, [c for c in t["changes"] if "verified" in c][:3]
+# alice's own machine: her lines never come back to her, but she synced on her own token
+assert json.load(open(f"{T}/MA/sync.json"))["actor"] == "alice"
+os.environ["AGENTCHAT_NAME"] = "alice"
+ac.load_env(); m = {p["id"]: p for p in sv.local_team(repo=None, states=[f"{T}/MA"])["people"]}
+assert m["alice"]["verified"] is True, m["alice"]
+PY
 on edan E "$AC" member require on >/dev/null
 out=$(on carol C "$AC" merged "x" 2>&1; echo "rc=$?"); echo "$out" | grep -q "members_only" && ! echo "$out" | grep -q "rc=0" && asA alice "$AC" merged "still works" >/dev/null \
   && pass "require on: the shared token can't post, members still can" || fail "require on: $out"
