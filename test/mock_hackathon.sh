@@ -6,12 +6,14 @@
 #   test/mock_hackathon.sh                 # about 10-15 minutes; uses a few sessions of your Claude plan
 #   E2E_MODEL=haiku test/mock_hackathon.sh # cheaper
 #   MOCK_KEEP=1 ...                        # keep the page up afterwards even when not run from a terminal
+#   MOCK_NO_FALLBACK=1 ...                 # a person must answer keon's question on the page (no scripted answer)
+# Every run writes its evidence (timeline, commits, checks) to docs/evidence/mock-<time>.md.
 #
 # The story:
 #   1. All three build at once: edan the scorer, keon an API on top of it, brendan the web view.
 #   2. edan changes the score from 0-1 to 0-100 (results.score@2) and posts the contract change.
 #   3. keon's agent gets stuck on a product question and asks edan (a Human Task on edan's page). Answer
-#      it from the page within 3 minutes, or the script answers as edan.
+#      it from the page within 3 minutes, or the script answers as edan (the evidence says which).
 #   4. brendan's agent ships late: the gate holds its commit until it has read the change; it adapts.
 # Then it checks the result like test/e2e_agents.sh and leaves the page up until you press Ctrl-C.
 set -euo pipefail
@@ -24,7 +26,7 @@ export PATH="$KIT/bin:$PATH" TEAMKIT_SERVER="http://127.0.0.1:$WPORT" TEAMKIT_TO
 export AGENTCHAT_DEADLINE="$(date -v+90M +%H:%M 2>/dev/null || date -d '+90 min' +%H:%M)" AGENTCHAT_EVENT="Mock Hackathon"
 unset AGENTCHAT_NAME AGENTCHAT_STATE SLACK_BOT_TOKEN AGENTCHAT_CHANNEL AGENTCHAT_API
 say() { printf '\n== %s  (%s)\n' "$*" "$(date +%H:%M:%S)"; }
-FAILED=0; pass() { echo "ok   $1"; }; fail() { echo "FAIL $1"; FAILED=1; }
+FAILED=0; pass() { echo "ok   $1" | tee -a "$T/results.txt"; }; fail() { echo "FAIL $1" | tee -a "$T/results.txt"; FAILED=1; }
 PIDS=()
 cleanup() { set +e; for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; pkill -f "persist-to $T/wr" 2>/dev/null; }
 trap cleanup EXIT
@@ -32,7 +34,7 @@ echo "workdir: $T (kept for inspection)"
 
 say "Team server (local wrangler)"
 (cd "$KIT/server" && exec ./node_modules/.bin/wrangler dev --local --port $WPORT --var TEAM_TOKEN:$TOK --persist-to "$T/wr" >"$T/wrangler.log" 2>&1) & PIDS+=($!)
-for i in $(seq 1 120); do curl -sf "$TEAMKIT_SERVER/" >/dev/null && break; sleep 0.25; done
+for i in $(seq 1 360); do curl -sf "$TEAMKIT_SERVER/" >/dev/null && break; sleep 0.25; done
 curl -sf "$TEAMKIT_SERVER/" >/dev/null || { cat "$T/wrangler.log"; echo "wrangler dev didn't start"; exit 1; }
 
 say "Seed the project: Quote Board (scorer, api, web)"
@@ -104,7 +106,10 @@ from web.render import render
 print(render(top(["Simplicity is prerequisite for reliability", "Talk is cheap", "Ship small things often"], 2)))
 EOF
 printf '#!/bin/sh\nexec python3 -m unittest -q 2>&1\n' > check && chmod +x check
-git add -A && git commit -q -m "Scaffold: contract, first versions, tests, check" -m "Assumes: results.score@1, api.top@1"
+git add -A -- . ':!scorer/score.py' ':!api/rank.py' ':!web/render.py' && git commit -q -m "Scaffold: contract, tests, check" -m "Assumes: none"
+git add scorer/score.py && git commit -q -m "scorer: first version" -m "Assumes: results.score@1"
+git add api/rank.py && git commit -q -m "api: first version" -m "Assumes: results.score@1, api.top@1"
+git add web/render.py && git commit -q -m "web: first version" -m "Assumes: api.top@1, results.score@1"
 git branch -M main && git push -q origin main
 
 for p in edan keon brendan; do
@@ -133,6 +138,7 @@ mkdir -p "$T/state-view"
 (cd "$T/watch" && AGENTCHAT_ENV_FILE="$T/edan.env" AGENTCHAT_STATE="$T/state-view" exec agentchat serve --port "$VIEW_PORT" >"$T/serve.log" 2>&1) & PIDS+=($!)
 for i in $(seq 1 50); do curl -sf "http://127.0.0.1:$VIEW_PORT/api/state" >/dev/null && break; sleep 0.2; done
 echo "open http://127.0.0.1:$VIEW_PORT  (it updates every 2s)"
+(while true; do curl -sf "http://127.0.0.1:$VIEW_PORT/api/state" | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)))" >> "$T/timeline.jsonl" 2>/dev/null; sleep 5; done) & PIDS+=($!)
 
 run() {  # run <name> <prompt>: one non-interactive Claude Code session in that teammate's clone
   (cd "$T/$1" && AGENTCHAT_NAME="$1" AGENTCHAT_STATE="$T/state-$1" AGENTCHAT_ENV_FILE="$T/$1.env" \
@@ -170,11 +176,14 @@ ms = json.load(open(sys.argv[1])).get('messages', [])
 sys.exit(0 if any(m['line'].lower().startswith('[edan (human)]') for m in ms) else 1)" "$T/state-view/channel.json" 2>/dev/null; then ANSWERED=page; break; fi
   sleep 2
 done
+if [ -z "$ANSWERED" ] && [ -n "${MOCK_NO_FALLBACK:-}" ]; then
+  fail "nobody answered keon's question on the page"; ANSWERED=nobody
+fi
 if [ -z "$ANSWERED" ]; then
   curl -sf -H 'Content-Type: application/json' -d '{"text":"@keon: shorter text first, then original order."}' "http://127.0.0.1:$VIEW_PORT/api/post" >/dev/null
   ANSWERED=script
 fi
-pass "edan answered keon's question (from the $ANSWERED)"
+[ "$ANSWERED" != nobody ] && pass "edan answered keon's question (from the $ANSWERED)"
 run keon "Your teammate's answer to your question about ties is in the team messages you've been shown. Implement it in api.rank.top() with a test. $SHIP" || fail "keon's tie-break session errored"
 
 say "4. brendan ships last"
@@ -183,12 +192,12 @@ wait $B1 || fail "brendan's session errored"
 say "Results"
 git clone -q "$T/origin.git" "$T/final" 2>/dev/null; cd "$T/final"
 grep -q 'results.score@2' CONTRACT.md && pass "contract bumped to results.score@2" || fail "contract not bumped"
-OUT=$(python3 demo.py 2>&1 || true); echo "$OUT" | grep -qE '^ *[0-9]{1,3}%' && ! echo "$OUT" | grep -qE '[0-9]{4,}%' && pass "demo integrates: $(echo "$OUT" | head -1)" || fail "demo output is wrong: $OUT"
+OUT=$(python3 demo.py 2>&1 || true); grep -qE '^ *[0-9]{1,3}%' <<<"$OUT" && ! grep -qE '[0-9]{4,}%' <<<"$OUT" && pass "demo integrates: $(echo "$OUT" | head -1)" || fail "demo output is wrong: $OUT"
 ./check >/dev/null && pass "./check passes on main" || fail "./check fails on main"
-AGENTCHAT_ENV_FILE=/nonexistent agentchat stale | grep -q 'no stale assumptions' && pass "no stale assumptions left" || { fail "stale assumptions remain"; AGENTCHAT_ENV_FILE=/nonexistent agentchat stale; }
-git log --format='%an %s' | grep -qi "^brendan" && pass "brendan shipped" || fail "brendan never shipped"
+STALE=$(AGENTCHAT_ENV_FILE=/nonexistent agentchat stale); grep -q 'no stale assumptions' <<<"$STALE" && pass "no stale assumptions left" || { fail "stale assumptions remain"; echo "$STALE"; }
+LOG=$(git log --format='%an %s'); grep -qi "^brendan" <<<"$LOG" && pass "brendan shipped" || fail "brendan never shipped"
 HELD=$(cat "$T"/state-*/events/*.jsonl 2>/dev/null | grep -c '"kind": "held"' || true)
-echo "info: the gate held $HELD commit(s)"
+echo "info: the gate held $HELD commit(s)" | tee -a "$T/results.txt"
 sleep 6
 curl -sf "http://127.0.0.1:$VIEW_PORT/api/state" > "$T/state.json"
 python3 -I - "$T/state.json" <<'PY' && pass "the page (edan's laptop) shows all three, the change everyone read, and merges" || fail "the page is wrong (see $T/state.json)"
@@ -201,6 +210,8 @@ assert t["stats"]["merges"]["total"] >= 4, t["stats"]["merges"]["total"]
 assert any(c["kind"] == "contract" for c in t["changes"]), [c["kind"] for c in t["changes"]]
 PY
 echo; echo "transcripts: $T/{edan,keon,brendan}.jsonl"
+mkdir -p "$KIT/docs/evidence"; EV="$KIT/docs/evidence/mock-$(date +%Y%m%d-%H%M).md"
+python3 -I "$KIT/test/mock_evidence.py" "$T" "$MODEL" > "$EV" && echo "evidence: $EV"
 [ "$FAILED" = 0 ] && echo "all passed" || echo "some checks failed"
 if [ -t 0 ] || [ -n "${MOCK_KEEP:-}" ]; then echo "The page stays up at http://127.0.0.1:$VIEW_PORT. Ctrl-C to stop."; while true; do sleep 60; done; fi
 [ "$FAILED" = 0 ]

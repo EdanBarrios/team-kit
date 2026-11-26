@@ -51,6 +51,16 @@ Restart Claude Code in the project. That sets up the team file, skills, commands
 
 **Optional:** to have an idle session wake on new messages, ask Claude to "run `agentchat watch` with the Monitor tool".
 
+## What it is, and what it isn't
+
+- **The assumption tracker is bookkeeping, not proof.** It compares the `Assumes:` trailer on each commit with the versions in CONTRACT.md. A commit that names the wrong version, or none, slips through. It also can't tell whether code actually matches an interface: it catches "built on the old version", not "built wrong". The agents' instructions require the trailer, and `./check` is still what tests behaviour.
+- **A trailer covers every file in its commit.** A scaffold commit that says `Assumes: results.score@1` marks `.gitignore` too. Keep `Assumes:` to the files that really use the fact, and commit scaffolding with `Assumes: none`.
+- **The server is built for one team at a hackathon.** It has one shared team token, no per-person accounts or permissions, and one team per deployment. Anyone with the token can read and post. Don't use it as general collaboration infrastructure without real accounts and scoped access.
+
+## Evidence
+
+`test/all.sh` runs every automated suite and saves the output to `docs/evidence/tests-<time>.txt`. `test/mock_hackathon.sh` runs three real Claude Code agents through a contract change, a question for a human and a late ship past the gate. Each run writes its timeline, commits and checks to `docs/evidence/mock-<time>.md`. It answers the human question itself after 3 minutes unless `MOCK_NO_FALLBACK=1` is set, and the evidence says which happened.
+
 ## Notes
 
 - The hooks never block a prompt. If Slack is down, the inbox is just empty that turn.

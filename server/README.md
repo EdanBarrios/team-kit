@@ -39,3 +39,14 @@ Every call needs `Authorization: Bearer <TEAM_TOKEN>`.
 | `GET /api/conversations.history?oldest=&limit=` | Messages newer than `oldest`, newest first |
 | `POST /v1/log` `{src, items: [{kind, data}]}` | Append this machine's lines (`kind`: `event`, `delivery` or `usage`) |
 | `GET /v1/log?after=&except=&limit=` | Lines after the cursor `after`, without machine `except`'s own; `next` is the new cursor |
+
+## Security
+
+This is hackathon-grade on purpose:
+- **One shared team token.** Every call needs it; whoever holds it can read the channel and the team log, and post as anyone. It isn't tied to a person.
+- **No per-person identity or scoped permissions.** Names in messages and events are whatever the sender says.
+- **One team per deployment.** Everything lives in a single Durable Object. Run a separate deployment for another team.
+- **Bounded writes.** Messages are capped at 8,000 characters and log items at 16 KB, with up to 500 per push. Nothing expires.
+- **Rotating the token:** delete `server/.team-token`, run `./deploy.sh` again, and send everyone the new `.team-env`.
+
+For anything beyond a hackathon, it would need real accounts, per-person tokens, scoped access, rate limits and retention.

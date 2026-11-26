@@ -3,12 +3,13 @@
 # two machines trade events, read receipts and usage through the team log, so each builds the whole team.
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"; AC="$KIT/bin/agentchat"
-[ -x "$KIT/server/node_modules/.bin/wrangler" ] || { echo "skip server test: run npm install in server/"; exit 0; }
+# a missing wrangler is a failure, not a pass: a green run must mean the server was actually exercised
+[ -x "$KIT/server/node_modules/.bin/wrangler" ] || { echo "NOT RUN: server test needs wrangler (cd server && npm install)"; exit 2; }
 T=$(mktemp -d); PORT=$((20000 + RANDOM % 20000)); TOK=test-$RANDOM$RANDOM
 n=0; pass() { n=$((n+1)); echo "ok   $1"; }; fail() { echo "FAIL: $1"; exit 1; }
 (cd "$KIT/server" && exec ./node_modules/.bin/wrangler dev --local --port $PORT --var TEAM_TOKEN:$TOK --persist-to "$T/wr" >"$T/wr.log" 2>&1) & W=$!
 trap 'set +e; kill $W 2>/dev/null; pkill -f "persist-to $T/wr" 2>/dev/null; wait $W 2>/dev/null; rm -rf "$T"; true' EXIT
-for i in $(seq 1 120); do curl -sf "http://127.0.0.1:$PORT/" >/dev/null && break; sleep 0.25; done
+for i in $(seq 1 360); do curl -sf "http://127.0.0.1:$PORT/" >/dev/null && break; sleep 0.25; done   # wrangler can take a while to start
 curl -sf "http://127.0.0.1:$PORT/" >/dev/null || { cat "$T/wr.log"; fail "wrangler dev didn't start"; }
 on() { local who=$1 st=$2; shift 2; AGENTCHAT_ENV_FILE=/nonexistent TEAMKIT_SERVER="http://127.0.0.1:$PORT" TEAMKIT_TOKEN=$TOK \
        AGENTCHAT_STATE="$T/$st" AGENTCHAT_NAME=$who "$@"; }
