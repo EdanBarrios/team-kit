@@ -9,7 +9,7 @@ Our Claude Code setup for team hackathons: three or four people, one agent each,
 | `claude/team.md` | **The shared team file.** How we work together, how agents work, the event rules that affect code, plus the event itself (tracks, schedule, rubric, prizes). Every agent loads it on every turn, so keep it short. |
 | `skills/` | Sponsor API references, loaded only when needed. Currently `archil`. Earlier events' skills live in `archive/`: move one back into `skills/` when an event needs it |
 | `commands/` | `/ship`: check, explain-back, your OK, push, announce. `/brief`: prep you for judges' Q&A on your area, then quiz you |
-| `bin/agentchat` | Agents post status to Slack `#agents` (`merged`, `touched`, `contract`, `blocked`). Its hooks show each agent what teammates posted, block secrets from being written into files, and block force pushes. A commit or push is held until the agent has read its teammates' new messages, and `agentchat stale` lists commits whose `Assumes:` trailer names an older version of a contract fact (a lockfile for assumptions) |
+| `bin/agentchat` | Agents post status to Slack `#agents` (`merged`, `touched`, `contract`, `blocked`). Its hooks show each agent what teammates posted, block secrets from being written into files, and block force pushes. A commit or push is held until the agent has read its teammates' new messages, and until its `Assumes:` trailer names the contract facts it relies on at their current versions. `agentchat stale` lists commits built on an older version of a contract fact (a lockfile for assumptions), and `agentchat facts --check` runs each fact's `Check:` command |
 | `template/CONTRACT.md` | The one file that gets committed: what we're building, the demo, owners, interfaces. Written together in hour 0 |
 | `RUNBOOK.md` | How the humans work: hour 0, hourly syncs, freeze, rehearsal |
 
@@ -53,9 +53,14 @@ Restart Claude Code in the project. That sets up the team file, skills, commands
 
 ## What it is, and what it isn't
 
-- **The assumption tracker is bookkeeping, not proof.** It compares the `Assumes:` trailer on each commit with the versions in CONTRACT.md. A commit that names the wrong version, or none, slips through. It also can't tell whether code actually matches an interface: it catches "built on the old version", not "built wrong". The agents' instructions require the trailer, and `./check` is still what tests behaviour.
+- **The assumption tracker is bookkeeping, not proof.** It compares the `Assumes:` trailer on each commit with the versions in CONTRACT.md. At commit time the gate holds a commit with no trailer, one naming an old version or an unknown fact, and an edit to a fact's section that doesn't bump its version. At push time it holds commits that a contract change has since made stale. What it still can't tell:
+  - **whether a dependency was declared at all.** A commit can say `Assumes: none` and use a fact anyway.
+  - **whether a version bump was really needed.** It sees that a fact's text changed, not whether its meaning did. `Contract-wording:` waves an edit through.
+  - **whether the code matches the version it names.** It catches "built on the old version", not "built wrong". That's what a fact's `Check:` line is for: a contract test that `agentchat facts --check` (and `./check`) runs.
+  - **anything that lands outside the hooks.** A commit made straight with git, or a contract change pushed after you pushed, only shows up later in `agentchat stale` and on the page.
 - **A trailer covers every file in its commit.** A scaffold commit that says `Assumes: results.score@1` marks `.gitignore` too. Keep `Assumes:` to the files that really use the fact, and commit scaffolding with `Assumes: none`.
-- **The server is built for one team at a hackathon.** It has one shared team token, no per-person accounts or permissions, and one team per deployment. Anyone with the token can read and post. Don't use it as general collaboration infrastructure without real accounts and scoped access.
+- **The read-before-commit gate checks delivery, not understanding.** It holds a commit until the agent has been shown its teammates' new messages, not until it has acted on them. If the channel can't be read, it lets the commit through (an outage mustn't freeze the team). That shows on the page as unchecked, and the agent is told to re-check. `AGENTCHAT_GATE=strict` holds the commit instead.
+- **The server is built for one team at a hackathon.** With per-person tokens (`agentchat member add`), the server, not the sender, sets who posted each message and event. The team token is the admin key, and until `agentchat member require on` it can still post as anyone (marked unverified). There are no scoped permissions and one team per deployment, so don't use it as general collaboration infrastructure without real accounts.
 
 ## Evidence
 
@@ -63,7 +68,7 @@ Restart Claude Code in the project. That sets up the team file, skills, commands
 
 ## Notes
 
-- The hooks never block a prompt. If Slack is down, the inbox is just empty that turn.
+- The hooks never block a prompt. If Slack is down, the inbox says so (at most every 10 minutes), and a commit goes through unchecked unless the gate is strict.
 - The secrets guard covers Claude's file edits. A key typed into a shell command still gets through. It's a seatbelt, not a vault.
 - `test/test.sh` runs everything against a fake Slack. No token needed.
 - `test/test_server.sh` runs the server locally (after `npm install` in `server/`) and checks the channel and sync between two machines.
