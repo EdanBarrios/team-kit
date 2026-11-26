@@ -78,6 +78,14 @@ AGENTCHAT_NAME=alice "$AC" merged "verifier: faster" >/dev/null
 gb '{"session_id":"s2","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main"}}' | grep -q "verifier: faster" && pass "gate holds a push too" || fail "gate holds a push too"
 AGENTCHAT_NAME=alice "$AC" merged "another one" >/dev/null
 OUT=$(echo "$COMMIT" | AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_NAME=bob "$AC" hook-guard; echo "rc=$?"); [ "$OUT" = "rc=0" ] && pass "gate allows the commit when Slack is down" || fail "gate allows the commit when Slack is down"
+tail -1 "$AGENTCHAT_STATE/events/bob.jsonl" | python3 -I -c 'import json,sys; e=json.load(sys.stdin); assert e["kind"]=="unchecked" and e["git"]=="commit" and e["err"] and e["session"]=="s2", e' \
+  && pass "an unchecked commit is logged (for the Live page), not silent" || fail "unchecked event: $(tail -1 "$AGENTCHAT_STATE/events/bob.jsonl")"
+mtd() { echo '{"session_id":"s2","tool_name":"Bash"}' | AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_NAME=bob "$AC" hook-midturn; }
+OUT=$(mtd); echo "$OUT" | python3 -I -c 'import json,sys; c=json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]; assert "went through without the read-before-commit check" in c and "Tell your human" in c, c' \
+  && pass "the agent hears on its next tool call that the commit wasn't checked" || fail "unchecked note: $OUT"
+[ -z "$(mtd)" ] && pass "the unchecked note is said once" || fail "unchecked note repeated"
+OUT=$(echo "$COMMIT" | AGENTCHAT_GATE=strict AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_NAME=bob "$AC" hook-guard)
+echo "$OUT" | grep -q '"deny"' && echo "$OUT" | grep -q "AGENTCHAT_GATE=strict" && [ -z "$(mtd)" ] && pass "AGENTCHAT_GATE=strict holds the commit instead (and leaves no note)" || fail "strict gate: $OUT"
 
 # assumption lockfile: agentchat stale
 R="$T/lock"; git init -q "$R"; cd "$R"; git config user.email t@t; git config user.name tester

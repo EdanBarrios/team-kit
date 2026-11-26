@@ -459,18 +459,21 @@ def cmd_hook_midturn():
         session = data.get("session_id")
         if not session or not channel_configured():
             return
-        if not every(f"midturn-{session}", MIDTURN_EVERY):
-            return
-        lines = fetch_new(f"session-{session}", timeout=2.5)
     except Exception:
         return
-    if lines:
-        delivered(session, "midturn", lines)
-        msgs = "\n".join(f"- {line}" for line in lines)
+    parts = [unchecked_note(session)]   # before the 30s throttle: the gate's warning can't wait
+    try:
+        if every(f"midturn-{session}", MIDTURN_EVERY):
+            lines = fetch_new(f"session-{session}", timeout=2.5)
+            if lines:
+                delivered(session, "midturn", lines)
+                msgs = "\n".join(f"- {line}" for line in lines)
+                parts.append(f"[agentchat] New in the team channel while you were working. {INBOX_FRAME}\n{msgs}")
+    except Exception:
+        pass
+    if any(parts):
         print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "additionalContext": f"[agentchat] New in the team channel while you were working. {INBOX_FRAME}\n{msgs}",
-        }}))
+            "hookEventName": "PostToolUse", "additionalContext": "\n\n".join(x for x in parts if x)}}))
 
 
 # ---------- events: what each agent is doing, for `agentchat serve` and the Live page ----------
@@ -482,6 +485,7 @@ def cmd_hook_midturn():
 #   commit  msg, assumes?       a git commit went through
 #   push                        a git push went through (a ship)
 #   held    n                   the read-before-commit gate held a commit until n messages were read
+#   unchecked  git, err         the gate couldn't read the channel and let a commit or push through anyway
 #   notify  type, text          Claude Code is asking its human for something (permission, idle, ...)
 #   stop    text                the turn ended; text is the first line of the agent's last message
 #   end     reason              the session ended
@@ -628,14 +632,32 @@ def git_subcommands(command):
 
 
 def unread_for_gate(session):
-    """Messages this session hasn't seen, via the inbox's own cursor. Fails open: any error means none.
-    The cursor moves, so a denied commit passes on retry once the agent has seen what it was shown."""
+    """(messages this session hasn't seen, error or None), via the inbox's own cursor. The cursor moves, so
+    a denied commit passes on retry once the agent has seen what it was shown."""
     if not channel_configured():
-        return []
+        return [], None
     try:
-        return fetch_new(f"session-{session}", timeout=2.5)  # history (Slack ~0.4s) + a 1s name lookup < 5s hook
-    except Exception:
-        return []
+        return fetch_new(f"session-{session}", timeout=2.5), None  # history + a 1s name lookup < 5s hook
+    except Exception as e:
+        return [], clip(str(e) or type(e).__name__, 120)
+
+
+def gate_strict():
+    """AGENTCHAT_GATE=strict: hold a commit when the channel can't be read, instead of letting it through."""
+    return os.environ.get("AGENTCHAT_GATE", "").strip().lower() == "strict"   # .env is loaded into the environment
+
+
+def unchecked_note(session):
+    """The note left for the agent when the gate let a commit through without reading the channel. Taken
+    (read and removed) by the next PostToolUse, which is the first hook that can speak to the agent after a
+    PreToolUse allow. Never raises."""
+    f = STATE / f"unchecked-{safe(session)}.txt"
+    try:
+        note = f.read_text()
+        f.unlink()
+        return note
+    except OSError:
+        return ""
 
 
 def deny(reason):
@@ -657,8 +679,26 @@ def cmd_hook_guard():
         command = ti.get("command", "")
         if FORCE_PUSH.search(command):
             return deny("No force pushes: several people push to main. Rebase on origin/main and push normally.")
-        if data.get("session_id") and GATED.intersection(git_subcommands(command)):
-            lines = unread_for_gate(data["session_id"])
+        subs = GATED.intersection(git_subcommands(command))
+        if data.get("session_id") and subs:
+            lines, err = unread_for_gate(data["session_id"])
+            if err:
+                # Fail open by default: a Slack outage must not freeze every commit on the team. But never
+                # silently: the event shows on the Live page, and the agent hears it on its next tool call.
+                what = "push" if "push" in subs else "commit"
+                log_event(data, "unchecked", git=what, err=err, strict=gate_strict() or None)
+                if gate_strict():
+                    return deny(f"[agentchat] Held: couldn't read the team channel ({err}), and this team runs the "
+                                "gate strict (AGENTCHAT_GATE=strict). Retry in a minute. If the channel stays down, "
+                                "tell your human.")
+                try:
+                    STATE.mkdir(parents=True, exist_ok=True)
+                    (STATE / f"unchecked-{safe(data['session_id'])}.txt").write_text(
+                        f"[agentchat] That {what} went through without the read-before-commit check: the team channel "
+                        f"couldn't be read ({err}). Teammates may have posted something it conflicts with. Tell your "
+                        "human, and when the channel is back, read the new messages and re-check the change.")
+                except OSError:
+                    pass
             if lines:
                 delivered(data["session_id"], "gate", lines)
                 log_event(data, "held", n=len(lines))

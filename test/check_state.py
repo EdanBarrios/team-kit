@@ -19,7 +19,7 @@ REQ = {
 ALLOWED = {("person", "state"): {"waiting", "working", "failing"}, ("assume", "status"): {"current", "stale", "unread"},
            ("area", "check"): {"passing", "failing", "none"}, ("need", "kind"): {"blocked", "stale", "approve"},
            ("need", "action"): {"Answer", "Remind", "Approve"},
-           ("change", "kind"): {"merged", "touched", "blocked", "contract", "held"}}
+           ("change", "kind"): {"merged", "touched", "blocked", "contract", "held", "unchecked"}}
 
 
 def check(kind, obj):

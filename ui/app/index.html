@@ -256,7 +256,7 @@ button { cursor: pointer; }
 .post .txt .i { width: 15px; height: 15px; stroke-width: 2.2; vertical-align: -3px; margin-right: 5px; }
 .post .txt .k-merged { color: var(--pass); } .post .txt .k-contract { color: var(--halo); }
 .post .txt .k-blocked { color: var(--need); } .post .txt .k-resolved { color: var(--ink-3); }
-.post .txt .k-held, .post .txt .k-touched { color: var(--clash); }
+.post .txt .k-held, .post .txt .k-touched, .post .txt .k-unchecked { color: var(--clash); }
 .post .end { display: inline-flex; gap: 6px; align-items: center; }
 .ar { font: inherit; font-size: 12px; font-weight: 500; color: #fff; padding: 2px 9px; border-radius: 999px; border: 0;
   background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); white-space: nowrap; }
@@ -536,7 +536,7 @@ button { cursor: pointer; }
     <dt>Team Status</dt><dd>What each agent is doing and for how long. The gauge is its share of the 5-hour Claude limit.</dd>
     <dt>Human Tasks</dt><dd>What only a person can unblock. Yours first. <b>In terminal</b> means the agent is waiting in that person's Claude Code window, so answer it there.</dd>
     <dt>Codebase Map</dt><dd>The repo's areas and the agreements between them from CONTRACT.md. <code>sandbox.fork@3</code> is version 3 of that agreement; arrows point from the area that provides it to the one using it. Dashed orange: a file was built on an older version. A glowing dot: a change not every agent has read.</dd>
-    <dt>Recent Changes</dt><dd>Merges, blocked agents, contract changes, and commits the gate held. The gate holds a commit until the agent has read the team's latest messages.</dd>
+    <dt>Recent Changes</dt><dd>Merges, blocked agents, contract changes, and commits the gate held. The gate holds a commit until the agent has read the team's latest messages. If the channel can't be read, the commit goes through and shows here as unchecked.</dd>
     <dt>Top right</dt><dd>Whether <code>./check</code> passes on the team's branch (checked after every merge), the freeze, and time left.</dd>
   </dl>
   <div class="row"><button type="button" class="act" id="guide-ok">Got It</button></div>
@@ -691,7 +691,7 @@ button { cursor: pointer; }
 
   // ---- recent changes: what merged, what crossed into someone's area, what got blocked ----
   var seenChanges = null;
-  var CHG = { merged: "ship", contract: "light", blocked: "ask", held: "eyeoff", touched: "warn" };
+  var CHG = { merged: "ship", contract: "light", blocked: "ask", held: "eyeoff", unchecked: "warn", touched: "warn" };
   function areaChips(c) { return (c.areas || []).filter(function (id) { return A[id]; }).map(function (id) {
     return '<button type="button" class="ar" data-area="' + esc(id) + '" aria-controls="drawer" aria-expanded="false">' + esc(title(id)) + '</button>'; }).join(""); }
   function changeRow(c, fresh) {
@@ -701,6 +701,7 @@ button { cursor: pointer; }
     else if (k === "blocked") { text = agent + ' is blocked on ' + esc(c.askedOf) + ': ' + esc(c.title);
       end = c.resolved ? '<span class="tag pass">' + icon("check") + 'Answered</span>' : '<span class="tag need">' + icon("human") + 'Waiting</span>'; }
     else if (k === "held") { text = who + '’s ' + esc(c.title.charAt(0).toLowerCase() + c.title.slice(1)); end = '<span class="tag clash">' + icon("eyeoff") + 'Held</span>'; }
+    else if (k === "unchecked") { text = who + '’s ' + esc(c.title.charAt(0).toLowerCase() + c.title.slice(1)); end = '<span class="tag ' + (c.strict ? 'clash">' + icon("eyeoff") + 'Held' : 'need">' + icon("warn") + 'Unchecked') + '</span>'; }
     else { text = who + ' touched ' + esc(c.owner || "someone") + '’s area: ' + esc(c.title); end = areaChips(c); }
     var cls = k === "blocked" && c.resolved ? "k-resolved" : "k-" + k, tip = (c.files && c.files.length ? c.files.join(", ") + (c.nfiles > c.files.length ? " and " + (c.nfiles - c.files.length) + " more" : "") : c.title);
     return '<div class="post' + (c.id === fresh ? " fresh" : "") + '"><time title="' + esc(c.age || "") + '">' + esc(c.time) + '</time>' + av(c.who, "sm") +
@@ -1098,7 +1099,7 @@ button { cursor: pointer; }
       '<section class="card tile"><h3>Merges</h3><div class="big">' + M.total + '</div><div class="sub">' + esc(S.people.slice().sort(function (a, b) { return b.merges - a.merges; }).filter(function (p) { return p.merges; }).map(function (p) { return p.id + " " + p.merges; }).join(", ") || "None yet") + '</div><div class="viz">' + spark + '</div></section>' +
       '<section class="card tile"><h3>Waits on a Person</h3><div class="big">' + (Wt.median == null ? "–" : Math.round(Wt.median) + '<small>min median</small>') + '</div><div class="sub">' + plural(Wt.count, "wait") + (Wt.longest != null ? ", longest " + mins(Wt.longest) : "") + (Wt.open ? ", " + Wt.open + " now" : "") + '</div><div class="viz">' + perPerson(waitRows) + '</div></section>' +
       '<section class="card tile"><h3>Contract Reach</h3><div class="big">' + (Cn.medianRead == null ? "–" : Math.round(Cn.medianRead) + '<small>min median</small>') + '</div><div class="sub">' + plural(Cn.changes.length, "change") + (Cn.slowestRead != null ? ", slowest " + mins(Cn.slowestRead) : "") + '</div><div class="viz">' + perPerson(reachRows) + '</div></section>' +
-      '<section class="card tile"><h3>Caught by the Gate</h3><div class="big">' + S.caught.held + '</div><div class="sub">' + (S.caught.held ? "Commits held until the agent read the latest" : "No commit needed holding") + '</div><div class="viz"><div class="mini">' +
+      '<section class="card tile"><h3>Caught by the Gate</h3><div class="big">' + S.caught.held + '</div><div class="sub">' + (S.caught.held ? "Commits held until the agent read the latest" : "No commit needed holding") + (S.caught.unchecked ? '. <b>' + plural(S.caught.unchecked, "commit") + ' went through unchecked</b> (channel down)' : "") + '</div><div class="viz"><div class="mini">' +
         S.people.map(function (p) { return '<i style="height:' + f(4 + p.held / Math.max(1, S.caught.held) * 42) + 'px;background:' + (p.held ? pc(p.id) : "rgba(255,255,255,.16)") + '" data-tip="<b>' + esc(p.id) + '</b>: ' + plural(p.held, "commit") + ' held"></i>'; }).join("") + '</div></div></section>';
     // merges over time: one segment per person per bar
     var top = Math.max(2, Math.ceil(mx / 2) * 2), ticks = [0, top / 2, top];
@@ -1136,7 +1137,7 @@ button { cursor: pointer; }
     L.push("- " + plural(M.total, "merge") + (M.total ? ": " + S.people.filter(function (p) { return p.merges; }).sort(function (a, b) { return b.merges - a.merges; }).map(function (p) { return p.id + " " + p.merges; }).join(", ") : ""));
     if (Wt.count) L.push("- Agents waited on a person " + plural(Wt.count, "time") + "; median " + mins(Wt.median) + ", longest " + mins(Wt.longest));
     if (Cn.changes.length) L.push("- " + plural(Cn.changes.length, "contract change") + (Cn.medianRead != null ? " reached the other agents in a median of " + mins(Cn.medianRead) + " (slowest " + mins(Cn.slowestRead) + ")" : ""));
-    L.push("- The commit gate held " + plural(S.caught.held, "commit") + " until the agent had read the latest", "");
+    L.push("- The commit gate held " + plural(S.caught.held, "commit") + " until the agent had read the latest" + (S.caught.unchecked ? "; " + plural(S.caught.unchecked, "commit") + " went through unchecked because the channel couldn't be read" : ""), "");
     L.push("| Person | Merges | Turns | Checks passed | Waits | Time waited |", "|---|---:|---:|---:|---:|---:|");
     S.people.forEach(function (p) { L.push("| " + p.id + " | " + p.merges + " | " + p.turns + " | " + p.checks.pass + "/" + (p.checks.pass + p.checks.fail) + " | " + p.waits + " | " + mins(p.waitMin) + " |"); });
     if (M.list && M.list.length) { L.push("", "## What merged", ""); M.list.forEach(function (m) { L.push("- " + m.t + ", " + m.who + ": " + m.title + (m.areas && m.areas.length ? " (" + m.areas.join(", ") + ")" : "")); }); }

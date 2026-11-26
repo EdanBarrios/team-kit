@@ -212,6 +212,9 @@ def person_state(evs):
         s = "./check passing"
     elif k == "held":
         s = f"Commit held until it reads {last.get('n', 'new')} team message(s)"
+    elif k == "unchecked":
+        s = (f"{(last.get('git') or 'commit').capitalize()} held: the team channel can't be read" if last.get("strict")
+             else f"{(last.get('git') or 'commit').capitalize()} went through without the channel check")
     elif edits:
         s = f"Working on {edits[-1]['file']}"
     elif k == "prompt":
@@ -563,7 +566,7 @@ def wait_episodes(evs, now):
                 start = e["ts"]
         elif k == "end":
             start = None
-        elif k in ("prompt", "tool", "check", "commit", "push", "held") and start is not None:
+        elif k in ("prompt", "tool", "check", "commit", "push", "held", "unchecked") and start is not None:
             out.append((start, e["ts"]))
             start = None
     if start is not None:
@@ -626,6 +629,8 @@ def build_stats(by, names, merges, posts, line_of, deliveries, now, env):
     reads = sorted(r["min"] for c in changes for r in c["readers"])
 
     held = {n: sum(1 for e in by[n] if e.get("kind") == "held" and e["ts"] >= t0) for n in names}
+    unchecked = {n: sum(1 for e in by[n] if e.get("kind") == "unchecked" and not e.get("strict") and e["ts"] >= t0)
+                 for n in names}
     people = []
     for n in sorted(set(names) | {m["who"] for m in merges}):
         evs = [e for e in by.get(n, []) if e["ts"] >= t0]
@@ -635,7 +640,8 @@ def build_stats(by, names, merges, posts, line_of, deliveries, now, env):
                        "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
                        "checks": {"pass": checks.count(True), "fail": checks.count(False)},
                        "waits": len(ws), "waitMin": round(sum(w["min"] for w in ws)),
-                       "longestWait": max((w["min"] for w in ws), default=0), "held": held.get(n, 0)})
+                       "longestWait": max((w["min"] for w in ws), default=0), "held": held.get(n, 0),
+                       "unchecked": unchecked.get(n, 0)})
     return {"since": clock(t0), "sinceTs": t0, "until": clock(now), "step": step,
             "merges": {"total": len(merges), "buckets": [{"t": b["t"], "by": b["by"]} for b in buckets],
                        "list": [{k: m[k] for k in ("who", "title", "ts", "areas")} | {"t": clock(m["ts"])} for m in merges]},
@@ -643,13 +649,14 @@ def build_stats(by, names, merges, posts, line_of, deliveries, now, env):
                       "median": median(done), "longest": max((w["min"] for w in waits), default=None),
                       "list": sorted(waits, key=lambda w: w["ts"])},
             "contract": {"changes": changes, "medianRead": median(reads), "slowestRead": reads[-1] if reads else None},
-            "caught": {"held": sum(held.values())},
+            "caught": {"held": sum(held.values()), "unchecked": sum(unchecked.values())},
             "people": people}
 
 
 def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
     """Recent Changes, newest first: what merged into the team's branch (and which areas it touched), who
-    touched someone else's area, who got blocked, contract changes, and commits the gate held."""
+    touched someone else's area, who got blocked, contract changes, commits the gate held, and commits that
+    went through without the gate's check because the channel couldn't be read."""
     def areas_of(files):
         return [aid for aid, under in tests if any(under(f) for f in files)]
 
@@ -686,6 +693,13 @@ def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
                 k = e.get("n") or 0
                 out.append({"id": f"held-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "held", "who": n, "areas": [],
                             "title": f"Commit held until the agent read {k} new message{'' if k == 1 else 's'}"})
+            elif e.get("kind") == "unchecked":
+                what = e.get("git") or "commit"
+                title = (f"{what.capitalize()} held: the team channel couldn't be read (strict gate)" if e.get("strict")
+                         else f"{what.capitalize()} went through without the read-before-commit check: the channel "
+                              "couldn't be read")
+                out.append({"id": f"unchecked-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "unchecked", "who": n,
+                            "areas": [], "title": title, "strict": bool(e.get("strict")), "err": e.get("err", "")})
     out.sort(key=lambda c: -c["ts"])
     for c in out[:CHANGES_LIMIT]:
         c["time"], c["age"] = clock(c["ts"]), ago(c["ts"], now)
