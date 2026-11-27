@@ -465,7 +465,13 @@ def cmd_member(rest):
         print(f"({len(out.get('members', []))} member(s); the shared token "
               + ("is refused for posting and syncing" if out.get("require_members") else "still works, unverified") + ")")
     elif len(rest) == 2 and rest[0] == "require" and rest[1] in ("on", "off"):
-        out = server_call("/v1/settings", {"require_members": rest[1] == "on"}, auth=admin)
+        try:
+            out = server_call("/v1/settings", {"require_members": rest[1] == "on"}, auth=admin)
+        except RuntimeError as e:
+            if "require_forced_by_env" in str(e):
+                raise SystemExit("agentchat member: the server was deployed with REQUIRE_MEMBERS=1, which keeps it "
+                                 "on. Remove that var from the Worker (wrangler.toml or the dashboard) to turn it off.")
+            raise
         print("agentchat member: " + ("only member tokens can post and sync now" if out.get("require_members")
                                        else "the shared token works again (unverified)"))
     else:

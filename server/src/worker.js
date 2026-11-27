@@ -71,8 +71,12 @@ export class Team extends DurableObject {
     this.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS log_eid ON log (src, eid)");
   }
 
+  // Two sources: the REQUIRE_MEMBERS var (set at deploy, can't be turned off from here) and the settings row
+  // (`agentchat member require on|off`). The var wins, and the replies say which one decided.
+  requireForced() { return this.env.REQUIRE_MEMBERS === "1"; }
+
   requireMembers() {
-    if (this.env.REQUIRE_MEMBERS === "1") return true;
+    if (this.requireForced()) return true;
     const row = this.sql.exec("SELECT v FROM settings WHERE k = 'require_members'").toArray()[0];
     return row ? row.v === "1" : false;
   }
@@ -132,10 +136,12 @@ export class Team extends DurableObject {
 
   listMembers() {
     const rows = this.sql.exec("SELECT name, created FROM members ORDER BY name").toArray();
-    return json({ ok: true, members: rows, require_members: this.requireMembers() });
+    return json({ ok: true, members: rows, require_members: this.requireMembers(), require_forced: this.requireForced() });
   }
 
   settings(body) {
+    if (body && body.require_members === false && this.requireForced())
+      return json({ ok: false, error: "require_forced_by_env" }, 409);
     if (body && typeof body.require_members === "boolean")
       this.sql.exec("INSERT INTO settings (k, v) VALUES ('require_members', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
                     body.require_members ? "1" : "0");
