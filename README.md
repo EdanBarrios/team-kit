@@ -1,6 +1,45 @@
 # team-kit
 
-Our Claude Code setup for team hackathons: three or four people, one agent each, one shared public repo.
+**Coordination for a team where every person works with their own coding agent.**
+
+When three or four people each run a Claude Code agent on the same repo, writing code stops being the slow
+part. Coordination does: an agent builds on an interface a teammate changed an hour ago, ships before reading
+the message that would have stopped it, or waits on a decision its human doesn't know is pending. Nobody sees
+it until integration breaks.
+
+team-kit is built for that, starting with hackathon teams (three or four people, one agent each, one repo):
+
+- **An assumption lockfile.** `CONTRACT.md` holds the interfaces between areas as versioned facts
+  (`results.score@2`). Every commit says which facts it was built on (`Assumes: results.score@2`). When a fact
+  is bumped, work that still names the old version is flagged, on the Live page and in `agentchat stale`. Commits
+  and pushes that name a version the contract doesn't have, or edit a fact without bumping it, are held as they land.
+- **Read before commit.** Agents post short status lines to a shared channel. A commit or push is held until
+  the agent has been shown its teammates' new messages.
+- **A Live page for the humans.** Who is working on what, who is blocked on whom, which contract change has
+  reached which agent, and what is stale.
+- **Human approval where it counts.** `/ship` makes the agent explain the change, say what it guessed or
+  stubbed, and wait for its human's OK before it rebases, checks and pushes.
+
+It is bookkeeping and gating, not proof: it catches "built on the old version", not "built wrong". The
+[limits](#what-it-is-and-what-it-isnt) are spelled out below.
+
+### Evidence
+
+- **Automated suites:** `test/all.sh` runs every suite against a fake Slack, a local copy of the server and real
+  git repos, and saves the output to `docs/evidence/tests-<time>.txt`. The last full pass:
+  [tests-20261126-0026.txt](docs/evidence/tests-20261126-0026.txt).
+- **Mock hackathons:** `test/mock_hackathon.sh` puts three real Claude Code agents through a breaking contract
+  change (a score goes from 0-1 to 0-100), a question for a human and a late ship past the gate. Each run's
+  timeline, commits and checks are kept, failures included:
+  - [Run 2](docs/evidence/mock-20261125-2251.md): the migration worked, but the provider's own file was wrongly
+    flagged as stale. Fixed in the tracker.
+  - [Run 3](docs/evidence/mock-20261125-2300.md): an agent refused to ship the breaking change, and the
+    integration check still passed because nothing had changed. The mock now checks the change really shipped.
+  - [Run 4](docs/evidence/mock-20261125-2307.md): the change shipped, the other agents adapted, the gate held two
+    commits, and the demo integrates.
+
+  These runs predate the tracker's commit and push holds; a fresh run with them is still to do. The mock answers
+  the human question itself after 3 minutes unless `MOCK_NO_FALLBACK=1` is set, and the evidence says which happened.
 
 ## What's in it
 
@@ -63,13 +102,9 @@ Restart Claude Code in the project. That sets up the team file, skills, commands
 - **The server is built for one team at a hackathon.** With per-person tokens (`agentchat member add`), the server, not the sender, sets who posted each message and event. The team token is the admin key, and until `agentchat member require on` it can still post as anyone (marked unverified).
 - **Verified means which token sent it, nothing more.** Once the team uses member tokens, the Live page puts a shield next to people and posts the server matched to that person's own token, and tags the rest "Unverified" (sent with the shared team token, so the name is whatever the sender wrote). It vouches for who sent a line, not for what their agent did or whether it's right; anyone holding alice's token is alice to the server. On Slack, or before anyone has a member token, the page marks nothing either way. There are no scoped permissions and one team per deployment, so don't use it as general collaboration infrastructure without real accounts.
 
-## Evidence
-
-`test/all.sh` runs every automated suite and saves the output to `docs/evidence/tests-<time>.txt`. `test/mock_hackathon.sh` runs three real Claude Code agents through a contract change, a question for a human and a late ship past the gate. Each run writes its timeline, commits and checks to `docs/evidence/mock-<time>.md`. It answers the human question itself after 3 minutes unless `MOCK_NO_FALLBACK=1` is set, and the evidence says which happened.
-
 ## Notes
 
 - The hooks never block a prompt. If Slack is down, the inbox says so (at most every 10 minutes), and a commit goes through unchecked unless the gate is strict.
 - The secrets guard covers Claude's file edits. A key typed into a shell command still gets through. It's a seatbelt, not a vault.
-- `test/test.sh` runs everything against a fake Slack. No token needed.
+- `test/all.sh` runs every automated suite. `test/test.sh` is the main one: the kit end to end against a fake Slack, no token needed.
 - `test/test_server.sh` runs the server locally (after `npm install` in `server/`) and checks the channel and sync between two machines.
