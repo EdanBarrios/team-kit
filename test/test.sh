@@ -78,6 +78,14 @@ AGENTCHAT_NAME=alice "$AC" merged "verifier: faster" >/dev/null
 gb '{"session_id":"s2","tool_name":"Bash","tool_input":{"command":"git push origin HEAD:main"}}' | grep -q "verifier: faster" && pass "gate holds a push too" || fail "gate holds a push too"
 AGENTCHAT_NAME=alice "$AC" merged "another one" >/dev/null
 OUT=$(echo "$COMMIT" | AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_NAME=bob "$AC" hook-guard; echo "rc=$?"); [ "$OUT" = "rc=0" ] && pass "gate allows the commit when Slack is down" || fail "gate allows the commit when Slack is down"
+tail -1 "$AGENTCHAT_STATE/events/bob.jsonl" | python3 -I -c 'import json,sys; e=json.load(sys.stdin); assert e["kind"]=="unchecked" and e["git"]=="commit" and e["err"] and e["session"]=="s2", e' \
+  && pass "an unchecked commit is logged (for the Live page), not silent" || fail "unchecked event: $(tail -1 "$AGENTCHAT_STATE/events/bob.jsonl")"
+mtd() { echo '{"session_id":"s2","tool_name":"Bash"}' | AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_NAME=bob "$AC" hook-midturn; }
+OUT=$(mtd); echo "$OUT" | python3 -I -c 'import json,sys; c=json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"]; assert "went through without the read-before-commit check" in c and "Tell your human" in c, c' \
+  && pass "the agent hears on its next tool call that the commit wasn't checked" || fail "unchecked note: $OUT"
+[ -z "$(mtd)" ] && pass "the unchecked note is said once" || fail "unchecked note repeated"
+OUT=$(echo "$COMMIT" | AGENTCHAT_GATE=strict AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_NAME=bob "$AC" hook-guard)
+echo "$OUT" | grep -q '"deny"' && echo "$OUT" | grep -q "AGENTCHAT_GATE=strict" && [ -z "$(mtd)" ] && pass "AGENTCHAT_GATE=strict holds the commit instead (and leaves no note)" || fail "strict gate: $OUT"
 
 # assumption lockfile: agentchat stale
 R="$T/lock"; git init -q "$R"; cd "$R"; git config user.email t@t; git config user.name tester
@@ -94,13 +102,101 @@ echo "$OUT" | grep -q "sandbox.fork\|util" && fail "stale: reported an up-to-dat
 echo b2 > orch.py; cm keon "orch: read score as 0-100" "results.score@2, sandbox.fork@3"
 [ "$("$AC" stale)" = "no stale assumptions" ] && pass "stale: clean again once the owner updates" || fail "stale: clean again once the owner updates"
 "$AC" stale --contract "$R/CONTRACT.md" >/dev/null && pass "stale: --contract path works" || fail "stale: --contract path works"
+
+# the assumption tracker at the gate: a commit names its facts at their current versions, a fact edit bumps
+# the version, a push doesn't ship work a contract change made stale (channel off, so only this is tested)
+gl() { python3 -I -c 'import json,sys; print(json.dumps({"session_id":"t1","cwd":sys.argv[1],"tool_name":"Bash","tool_input":{"command":sys.argv[2]}}))' "$R" "$1" | AGENTCHAT_CHANNEL= AGENTCHAT_NAME=keon "$AC" hook-guard; }
+held() { echo "$1" | grep -q '"deny"' && echo "$1" | grep -q "$2"; }
+echo b3 > orch.py
+held "$(gl 'git add -A && git commit -m "orch: tidy"')" "has no .Assumes:. line" && pass "gate: holds a commit with no Assumes: line" || fail "gate: no Assumes: $(gl 'git add -A && git commit -m "orch: tidy"')"
+held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@1"')" "results.score@1 (the contract has @2)" && pass "gate: holds a commit that assumes an old version" || fail "gate: old version"
+held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@99"')" "results.score@99 (the contract has @2)" && pass "gate: holds a commit naming a version the contract doesn't have yet" || fail "gate: ahead version"
+held "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.scor@2"')" "isn't in CONTRACT.md" && pass "gate: holds a commit naming a fact the contract doesn't have" || fail "gate: unknown fact"
+[ -z "$(gl 'git commit -am "orch: tidy" -m "Assumes: results.score@2, sandbox.fork@3"')" ] && [ -z "$(gl 'git commit -am "util: x" -m "Assumes: none"')" ] && pass "gate: current versions and Assumes: none go through" || fail "gate: current versions"
+HD=$'git commit -am "$(cat <<\'EOF\'\norch: tidy\n\nAssumes: results.score@2\nEOF\n)"'
+[ -z "$(gl "$HD")" ] && held "$(gl "${HD/Assumes: results.score@2/Refs: none}")" "has no .Assumes:. line" && pass "gate: reads the trailer from a heredoc message (how Claude Code commits)" || fail "gate: heredoc"
+[ -z "$(gl 'git commit --amend --no-edit')" ] && [ -z "$(gl 'python3 -m pytest -q && git commit')" ] && pass "gate: no message on the line (editor, --no-edit, a python -m elsewhere) passes" || fail "gate: no message"
+python3 -I -c 'import sys; f=sys.argv[1]; t=open(f).read().replace("### results.score@2: web -> orchestrator\n", "### results.score@2: web -> orchestrator\n- score is rounded to 1 decimal\n"); open(f,"w").write(t)' CONTRACT.md
+held "$(gl 'git add -A && git commit -m "contract: rounding" -m "Assumes: none"')" "changes results.score in CONTRACT.md without bumping" && pass "gate: holds a fact edit without a version bump" || fail "gate: unbumped"
+[ -z "$(gl 'git add -A && git commit -m "contract: rounding" -m "Assumes: none" -m "Contract-wording: results.score"')" ] && pass "gate: Contract-wording: lets a wording-only edit through" || fail "gate: wording"
+[ -z "$(gl 'git commit -m "orch: x" -m "Assumes: none"')" ] && pass "gate: an unstaged contract edit isn't this commit's (index, not working tree)" || fail "gate: unstaged edit"
+git add -A && git -c user.name=keon commit -q -m "contract: rounding" -m "Assumes: none"   # straight to git: past the gate
+OUT=$("$AC" stale); echo "$OUT" | grep -q "changed a fact without bumping" && echo "$OUT" | grep -q "\"contract: rounding\": results.score@2 changed, still @2" && pass "stale: lists a fact edit that kept its version" || fail "stale unbumped: $OUT"
+AGENTCHAT_API=http://127.0.0.1:1 AGENTCHAT_ENV_FILE=/nonexistent python3 -I - "$KIT" "$R" "$T/nostate" <<'PY' && pass "page: a fact edit without a bump is a need for its author" || fail "page: unbumped need"
+import importlib.util, sys
+from importlib.machinery import SourceFileLoader
+def load(name, path):
+    loader = SourceFileLoader(name, path); spec = importlib.util.spec_from_loader(name, loader)
+    m = importlib.util.module_from_spec(spec); loader.exec_module(m); return m
+kit, repo, st = sys.argv[1:]
+ac = load("agentchat", f"{kit}/bin/agentchat"); sv = load("agentchat_serve", f"{kit}/bin/agentchat_serve.py"); sv.AC = ac
+n = [x for x in sv.local_team(repo=repo, states=[st])["needs"] if x["kind"] == "unbumped"]
+assert len(n) == 1 and n[0]["for"] == "keon" and "results.score changed in CONTRACT.md" in n[0]["title"], n
+PY
+# the commit-msg backstop: the same checks on the message git records, for commits the gate can't read
+# (an editor, -F, --amend). Holds an agent's commit (CLAUDECODE=1), only warns a human.
+C="$T/cm"; git init -q "$C"; git -C "$C" config user.email t@t; git -C "$C" config user.name keon
+printf '# Contract\n\n### results.score@2: web -> orchestrator\n\n- score is 0-100\n' > "$C/CONTRACT.md"
+git -C "$C" add -A && git -C "$C" commit -q -m "contract" -m "Assumes: none"
+instc() { AGENTCHAT_ENV_FILE="$T/env" PATH=/usr/bin:/bin:$(dirname "$(command -v python3)") "$KIT/install.sh" "$1" 2>&1; }
+instc "$C" >/dev/null; instc "$C" | grep "commit-msg hook ->" >/dev/null && [ "$(grep -c 'team-kit: agentchat hook-commit-msg' "$C/.git/hooks/commit-msg")" = 1 ] \
+  && [ ! -e "$C/.git/hooks/commit-msg.pre-team-kit" ] && pass "install adds the commit-msg hook, once after re-install" || fail "commit-msg install: $(ls "$C/.git/hooks")"
+printf '#!/bin/sh\nprintf "%%s\\n" "$MSG" > "$1"\n' > "$T/ed.sh"; chmod +x "$T/ed.sh"   # an "editor" that writes $MSG
+cmt() { (cd "$C" && echo x >> web.py && git add -A && MSG="$1" GIT_EDITOR="$T/ed.sh" AGENTCHAT_NAME=keon "${@:2}" git commit -q 2>&1; echo "rc=$?"); }
+OUT=$(cmt "web: tidy" env CLAUDECODE=1)
+echo "$OUT" | grep -q "rc=1" && echo "$OUT" | grep -q "has no .Assumes:. line" && [ "$(git -C "$C" rev-list --count HEAD)" = 1 ] \
+  && pass "commit-msg: holds an agent's editor commit with no Assumes: line" || fail "commit-msg agent: $OUT"
+tail -1 "$AGENTCHAT_STATE/events/keon.jsonl" | python3 -I -c 'import json,sys; e=json.load(sys.stdin); assert e["kind"]=="held" and e["why"]=="assumes-missing" and e["via"]=="commit-msg", e' \
+  && pass "commit-msg: the hold is logged for Caught by the Gate" || fail "commit-msg event: $(tail -1 "$AGENTCHAT_STATE/events/keon.jsonl")"
+OUT=$(cmt "web: tidy" env -u CLAUDECODE)
+echo "$OUT" | grep -q "rc=0" && echo "$OUT" | grep -q "an agent's commit would be held here" && [ "$(git -C "$C" rev-list --count HEAD)" = 2 ] \
+  && pass "commit-msg: a human's commit goes through with a one-line warning" || fail "commit-msg human: $OUT"
+printf 'web: tidy\n\nAssumes: results.score@1\n' > "$T/msg.txt"
+OUT=$(cd "$C" && echo y >> web.py && git add -A && CLAUDECODE=1 AGENTCHAT_NAME=keon git commit -q -F "$T/msg.txt" 2>&1; echo "rc=$?")
+echo "$OUT" | grep -q "rc=1" && echo "$OUT" | grep -q "results.score@1 (the contract has @2)" && pass "commit-msg: holds git commit -F naming an old version" || fail "commit-msg -F: $OUT"
+OUT=$(cmt $'web: tidy\n\n# Assumes: results.score@2 (a comment git drops)\nAssumes: results.score@2' env CLAUDECODE=1)
+echo "$OUT" | grep -q "rc=0" && [ "$(git -C "$C" rev-list --count HEAD)" = 3 ] && pass "commit-msg: a current Assumes: line goes through" || fail "commit-msg ok: $OUT"
+OUT=$(cd "$C" && git checkout -q -b side && echo s > side.txt && git add -A && git commit -q -m "side" -m "Assumes: none" && git checkout -q - \
+  && echo m > main.txt && git add -A && git commit -q -m "main" -m "Assumes: none" && CLAUDECODE=1 git merge -q --no-edit side 2>&1; echo "rc=$?")
+echo "$OUT" | grep -q "rc=0" && git -C "$C" log -1 --format=%s | grep -q "^Merge" && pass "commit-msg: a merge commit passes (it replays work)" || fail "commit-msg merge: $OUT"
+# a repo's own commit-msg hook keeps running first, and its verdict stands; re-installing doesn't stack
+C2="$T/cm2"; git init -q "$C2"; git -C "$C2" config user.email t@t; git -C "$C2" config user.name keon; cp "$C/CONTRACT.md" "$C2/"
+printf '#!/bin/sh\necho ran >> "%s"\ngrep -q NOPE "$1" && exit 3\nexit 0\n' "$T/foreign.log" > "$C2/.git/hooks/commit-msg"; chmod +x "$C2/.git/hooks/commit-msg"
+instc "$C2" >/dev/null; instc "$C2" >/dev/null
+grep -q "ran >>" "$C2/.git/hooks/commit-msg.pre-team-kit" && [ "$(grep -c 'team-kit: agentchat hook-commit-msg' "$C2/.git/hooks/commit-msg")" = 1 ] \
+  && pass "install keeps a repo's own commit-msg hook (moved to commit-msg.pre-team-kit), once" || fail "foreign hook: $(ls "$C2/.git/hooks" | grep commit-msg)"
+OUT=$(cd "$C2" && git add -A && CLAUDECODE=1 git commit -q -m "c" -m "Assumes: results.score@2" 2>&1; echo "rc=$?"); OUT2=$(cd "$C2" && git commit -q --allow-empty -m "NOPE" -m "Assumes: none" 2>&1; echo "rc=$?")
+# git reports any failed commit-msg hook as exit 1, whatever the hook's own code was
+echo "$OUT" | grep -q "rc=0" && [ "$(grep -c ran "$T/foreign.log")" = 2 ] && echo "$OUT2" | grep -q "rc=1" && ! git -C "$C2" log --format=%s | grep -qx NOPE \
+  && pass "the repo's own hook runs first and can still refuse a commit" || fail "chain: $OUT / $OUT2 / $(cat "$T/foreign.log" 2>/dev/null)"
+C3="$T/cm3"; git init -q "$C3"; git -C "$C3" config core.hooksPath "$T/shared-hooks"
+instc "$C3" | grep "outside this repo's .git, so no commit-msg hook was added" >/dev/null && [ ! -e "$T/shared-hooks" ] \
+  && pass "install never writes into a shared core.hooksPath" || fail "hooksPath: $(ls "$T/shared-hooks" 2>&1)"
+cd "$R"
+
+sed -i.bak 's/results.score@2/results.score@3/' CONTRACT.md && rm CONTRACT.md.bak; echo a3 > web.py; cm alice "contract: score 0-1000" "results.score@3"
+"$AC" stale | grep -q "changed a fact without bumping" && fail "stale: a later bump should clear the unbumped edit" || pass "stale: a later bump clears it"
+git init -q --bare "$T/lock.git" && git remote add origin "$T/lock.git" && git push -q -u origin HEAD 2>/dev/null
+echo b4 > orch.py; cm keon "orch: more" "results.score@2, sandbox.fork@3"
+held "$(gl 'git push')" "orch: more..: results.score@2, the contract has @3 (orch.py)" && pass "gate: holds a push of commits a contract change made stale" || fail "gate: push-stale $(gl 'git push')"
+echo b5 > orch.py; cm keon "orch: on @3" "results.score@3, sandbox.fork@3"
+[ -z "$(gl 'git push')" ] && pass "gate: the push goes through once a newer commit moves those files to @3" || fail "gate: push after fix"
+grep -q '"why": "push-stale"' "$AGENTCHAT_STATE/events/keon.jsonl" && grep -q '"why": "unbumped"' "$AGENTCHAT_STATE/events/keon.jsonl" && pass "gate: tracker holds are logged (Caught by the Gate counts them)" || fail "gate: held events"
+
+# facts and their Check lines (``` fences don't end a section)
+python3 -I -c 'import sys; f=sys.argv[1]; t=open(f).read().replace("### sandbox.fork@3", "```python\n# score is 0-1000\n```\n- **Check:** `test -f orch.py`\n### sandbox.fork@3", 1) + "- Check: false\n"; open(f,"w").write(t)' CONTRACT.md
+OUT=$("$AC" facts); echo "$OUT" | grep -q "results.score@3  check: test -f orch.py" && echo "$OUT" | grep -q "sandbox.fork@3  check: false" && pass "facts: lists each fact and its Check line" || fail "facts: $OUT"
+OUT=$("$AC" facts --check; echo "rc=$?"); echo "$OUT" | grep -q "^ok   results.score@3" && echo "$OUT" | grep -q "^FAIL sandbox.fork@3" && echo "$OUT" | grep -q "1/2 fact checks passed" && echo "$OUT" | grep -q "rc=1" && pass "facts --check: runs the checks, exit 1 on a failure" || fail "facts --check: $OUT"
+git checkout -q CONTRACT.md
+R2="$T/tpl"; git init -q "$R2"; cp "$KIT/template/CONTRACT.md" "$R2/"; OUT=$(cd "$R2" && "$AC" facts --check; echo "rc=$?")
+echo "$OUT" | grep -q "no fact has a Check line" && echo "$OUT" | grep -q "rc=0" && pass "facts --check: the template's placeholder isn't run as a command" || fail "facts template: $OUT"
 cd "$KIT"
 grep -q '"via": "midturn"' "$AGENTCHAT_STATE/deliveries.jsonl" && grep -q '"via": "gate"' "$AGENTCHAT_STATE/deliveries.jsonl" && grep -q '"via": "inbox"' "$AGENTCHAT_STATE/deliveries.jsonl" && pass "read receipts logged for inbox, mid-turn and gate" || fail "read receipts logged for inbox, mid-turn and gate"
 
 # Live page events: each hook appends what the agent is doing to STATE/events/<who>.jsonl (local, fail-open)
 python3 -I -c "import json,sys; h=json.load(open(sys.argv[1]))['hooks']; assert all(len(h[e])==1 and 'hook-event' in h[e][0]['hooks'][0]['command'] for e in ('Notification','Stop','SessionEnd','PostToolUseFailure'))" "$P/.claude/settings.local.json" && pass "install wires the event hooks" || fail "install wires the event hooks"
-PORT2=$((PORT + 1)); python3 -I "$KIT/test/fake_slack.py" "$PORT2" & SRV2=$!; SRV3=""; sleep 0.5
-trap 'kill $SRV $SRV2 $SRV3 2>/dev/null; wait $SRV $SRV2 $SRV3 2>/dev/null || true; rm -rf "$T"' EXIT
+PORT2=$((PORT + 1)); python3 -I "$KIT/test/fake_slack.py" "$PORT2" & SRV2=$!; SRV3=""; SRV4=""; sleep 0.5
+trap 'kill $SRV $SRV2 $SRV3 $SRV4 2>/dev/null; wait $SRV $SRV2 $SRV3 $SRV4 2>/dev/null || true; rm -rf "$T"' EXIT
 L="$T/live"; ES="$T/evstate"
 hk() { AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME="$1" "$AC" "$2"; }  # channel is empty during these
 j() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s",%s}' "$1" "$L" "$2" "$3"; }
@@ -137,6 +233,8 @@ LP=$((PORT + 2)); export AGENTCHAT_DEADLINE=23:59
 AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=alice "$AC" serve --port $LP --repo "$L" --state "$ES" >/dev/null 2>&1 & SRV3=$!
 for i in $(seq 1 50); do curl -sf "http://127.0.0.1:$LP/api/state" >/dev/null && break; sleep 0.1; done
 curl -sf "http://127.0.0.1:$LP/api/state" > "$T/state.json" && python3 -I "$KIT/test/check_state.py" "$T/state.json" && pass "/api/state has the sample.js TEAM shape" || fail "/api/state has the sample.js TEAM shape"
+python3 -I -c 'import json,sys; t=json.load(open(sys.argv[1])); assert t["posts"] and "members" not in t and not any("verified" in x for x in t["posts"] + t["people"] + t["changes"]), t.get("members")' "$T/state.json" \
+  && pass "on Slack nothing is marked verified or unverified" || fail "Slack mode shows verified marks"
 python3 -I - "$T/state.json" <<'PY' && pass "/api/state: states, collision, stale, unread fact, needs, recent changes" || fail "/api/state: states, collision, stale, unread fact, needs, recent changes"
 import json, sys
 t = json.load(open(sys.argv[1])); P = {p["id"]: p for p in t["people"]}
@@ -171,7 +269,7 @@ import json,sys; t=json.load(sys.stdin); e=t['edges'][0]; b=[p for p in t['peopl
 assert 'bob' in e['readBy'] and {'fact':'results.score','v':1,'current':2,'status':'stale'} in b['assumes'], (e, b['assumes'])" && pass "/api/state: read receipts move once bob's agent reads the change" || fail "/api/state: read receipts move once bob's agent reads the change"
 lsof -nP -iTCP:$LP -sTCP:LISTEN 2>/dev/null | grep -q "127.0.0.1:$LP" && ! lsof -nP -iTCP:$LP -sTCP:LISTEN 2>/dev/null | grep -q "\*:$LP" && pass "serve listens on 127.0.0.1 only" || fail "serve listens on 127.0.0.1 only"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$LP/api/state")" = 403 ] && pass "serve refuses other Host names (DNS rebinding)" || fail "serve refuses other Host names (DNS rebinding)"
-curl -sf "http://127.0.0.1:$LP/" | grep -q 'sample.js' && curl -sf "http://127.0.0.1:$LP/feed.js" | grep -q 'team:update' && pass "serve serves ui/app" || fail "serve serves ui/app"
+curl -sf "http://127.0.0.1:$LP/" | grep 'sample.js' >/dev/null && curl -sf "http://127.0.0.1:$LP/feed.js" | grep 'team:update' >/dev/null && pass "serve serves ui/app" || fail "serve serves ui/app"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -d 'text=hi' "http://127.0.0.1:$LP/api/post")" = 415 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' -H 'Content-Type: application/json' -d '{"text":"hi"}' "http://127.0.0.1:$LP/api/post")" = 403 ] && pass "post refuses form posts and other origins" || fail "post refuses form posts and other origins"
 curl -sf -H 'Content-Type: application/json' -d '{"text":"OK to ship"}' "http://127.0.0.1:$LP/api/post" | grep -q '"posted": "\[alice (human)\] OK to ship"' && OUT=$(echo '{"session_id":"a9"}' | AGENTCHAT_ENV_FILE=/nonexistent AGENTCHAT_API="http://127.0.0.1:$PORT2" AGENTCHAT_STATE="$ES" AGENTCHAT_NAME=alice "$AC" hook-inbox) && echo "$OUT" | grep -q "\[alice (human)\] OK to ship" && pass "post from the page reaches the channel as the human, and their own agent sees it" || fail "post from the page reaches the channel as the human, and their own agent sees it"
 python3 -I - "$KIT" "$ES" "$L" <<'PY' && pass "team.json snapshot; local_team() builds TEAM without Slack; need ids are stable" || fail "team.json snapshot; local_team() builds TEAM without Slack; need ids are stable"
@@ -190,4 +288,23 @@ assert ids(t1) == ids(t2) and len(ids(t1)) == len(t1["needs"]), (ids(t1), ids(t2
 # wait, and her post answered bob's question, so those two are gone
 assert [k for k in ids(snap) if k.startswith("stale-")] == list(ids(t1)) and len(ids(t1)) == 1, (ids(snap), ids(t1))
 PY
+
+# a backlog bigger than one history page (200): every message arrives, oldest first, and the commit gate too
+echo '{"session_id":"big"}' | AGENTCHAT_NAME=bob "$AC" hook-inbox >/dev/null   # cursor at the channel's end
+for i in $(seq 1 450); do curl -s "$AGENTCHAT_API/_human?text=b$i" >/dev/null; done
+OUT=$(echo '{"session_id":"big"}' | AGENTCHAT_NAME=bob "$AC" hook-inbox | grep '^- ')
+[ "$(echo "$OUT" | wc -l | tr -d ' ')" = 450 ] && [ "$(echo "$OUT" | head -1)" = "- [keon (human)] b1" ] && [ "$(echo "$OUT" | tail -1)" = "- [keon (human)] b450" ] \
+  && pass "inbox reads a 450-message backlog in full, in order (3 history pages)" || fail "backlog: $(echo "$OUT" | wc -l) lines, $(echo "$OUT" | head -1)"
+OUT=$(echo '{"session_id":"big"}' | AGENTCHAT_NAME=bob "$AC" hook-inbox); [ -z "$OUT" ] && pass "after the backlog, nothing is shown twice" || fail "backlog repeated: $OUT"
+for i in $(seq 1 250); do curl -s "$AGENTCHAT_API/_human?text=g$i" >/dev/null; done
+OUT=$(echo '{"session_id":"big","tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' | AGENTCHAT_NAME=bob "$AC" hook-guard)
+python3 -I -c 'import json,sys; r=json.loads(sys.argv[1])["hookSpecificOutput"]["permissionDecisionReason"]; assert "- [keon (human)] g1\n" in r and "- [keon (human)] g250\n" in r and r.count("\n- ") == 250, r[:300]' "$OUT" \
+  && pass "the commit gate holds with all 250 unread messages, not just the newest page" || fail "gate backlog: ${OUT:0:300}"
+# a server from before paging (ignores `latest`, no `has_more`): the newest page once, no repeats, and a note
+PORT3=$((PORT + 3)); python3 -I "$KIT/test/fake_slack.py" "$PORT3" old & SRV4=$!; sleep 0.5
+old() { AGENTCHAT_API="http://127.0.0.1:$PORT3" AGENTCHAT_STATE="$T/oldsrv" AGENTCHAT_NAME=bob "$AC" "$@"; }
+curl -s "http://127.0.0.1:$PORT3/api/_human?text=seed" >/dev/null; old new >/dev/null
+for i in $(seq 1 250); do curl -s "http://127.0.0.1:$PORT3/api/_human?text=o$i" >/dev/null; done
+OUT=$(old new); kill $SRV4 2>/dev/null; wait $SRV4 2>/dev/null || true
+[ "$(echo "$OUT" | grep -c '(human)\] o')" = 200 ] && [ "$(echo "$OUT" | sort | uniq -d | wc -l | tr -d ' ')" = 0 ] && echo "$OUT" | head -1 | grep -q "older ones aren't shown"   && pass "an old server that can't page: newest 200 once, no repeats, and it says older ones are missing" || fail "old server: $(echo "$OUT" | wc -l) lines, $(echo "$OUT" | sort | uniq -d | wc -l) repeated"
 echo "all passed"

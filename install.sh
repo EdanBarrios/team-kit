@@ -106,7 +106,44 @@ for p in "${EXCLUDED[@]}"; do
 done
 echo "excluded ${#EXCLUDED[@]} kit paths from git"
 
-# 6. the one shared, committed file: a blank contract, only if the repo has none yet
+# 5b. the commit-msg backstop: the PreToolUse gate reads a commit message off the shell line, so a message
+#     written in an editor or a file it can't see goes unchecked there. git's commit-msg hook sees the message
+#     git will record. Only in this repo's own hooks dir: never a tracked dir (husky's .husky/ would put it in
+#     the repo) or a shared core.hooksPath (it would reach every repo). An existing hook keeps running first.
+HOOKS="$(cd "$PROJ" && git rev-parse --git-path hooks)"; case "$HOOKS" in /*) ;; *) HOOKS="$PROJ/$HOOKS" ;; esac
+# physical paths on both sides (macOS: /var is /private/var), and nothing created before we know it's ours
+HOOKS="$(cd "$(dirname "$HOOKS")" 2>/dev/null && pwd -P)/$(basename "$HOOKS")"
+GITCOMMON_P="$(cd "$GITCOMMON" && pwd -P)"
+HF="$HOOKS/commit-msg"; MARK="team-kit: agentchat hook-commit-msg"
+if [ "${HOOKS#"$GITCOMMON_P"/}" = "$HOOKS" ]; then
+  echo "NOTE: git hooks live in $HOOKS (core.hooksPath), outside this repo's .git, so no commit-msg hook was added."
+  echo "      To check commits written in an editor too, add this line to that commit-msg hook:"
+  echo "      '$KIT/bin/agentchat' hook-commit-msg \"\$1\" || exit 1"
+else
+  mkdir -p "$HOOKS"
+  if [ -e "$HF" ] && ! grep -qF "$MARK" "$HF"; then
+    if [ -e "$HF.pre-team-kit" ]; then
+      echo "NOTE: $HF isn't team-kit's and $HF.pre-team-kit already exists, so the commit-msg hook was left alone"
+      HF=""
+    else
+      mv "$HF" "$HF.pre-team-kit"
+      echo "commit-msg: your existing hook still runs first (moved to commit-msg.pre-team-kit)"
+    fi
+  fi
+  if [ -n "$HF" ]; then
+    cat > "$HF" <<EOF
+#!/bin/sh
+# $MARK (installed by $KIT/install.sh; re-running it rewrites this file)
+# The hook this repo had before team-kit runs first, and its verdict stands.
+if [ -x "\$0.pre-team-kit" ]; then "\$0.pre-team-kit" "\$@" || exit \$?; fi
+# Checks the commit's Assumes: line against CONTRACT.md. Holds an agent's commit, warns a human. A missing kit never blocks.
+[ -x '$KIT/bin/agentchat' ] || exit 0
+exec '$KIT/bin/agentchat' hook-commit-msg "\$1"
+EOF
+    chmod +x "$HF"
+    echo "commit-msg hook -> $HF"
+  fi
+fi
 if [ -e "$PROJ/CONTRACT.md" ]; then
   echo "kept existing CONTRACT.md"
 else

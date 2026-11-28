@@ -11,20 +11,31 @@ Reading:
   agentchat new      print messages since the last `new` (shared cursor)
   agentchat watch    poll and print new messages forever (for Claude Code's Monitor tool)
   agentchat stale [--contract CONTRACT.md]
-                     list commits whose `Assumes:` trailer names an older version of a contract fact
+                     list commits whose `Assumes:` trailer names an older version of a contract fact, and
+                     contract edits that changed a fact without bumping its version
+  agentchat facts [--check]
+                     list CONTRACT.md's facts and their `Check:` commands; --check runs them (exit 1 on a failure)
 
 Hooks (wired in by install.sh, not for direct use):
   agentchat hook-inbox    UserPromptSubmit: put new channel messages into the agent's context
   agentchat hook-guard    PreToolUse: block secrets written into files and force pushes, and hold a
-                          commit or push until this session has read the channel's new messages
+                          commit or push until this session has read the channel's new messages; in a
+                          repo with versioned facts, hold a commit with no or an out-of-date `Assumes:`
+                          line, a fact edit without a version bump, and a push of stale commits
   agentchat hook-midturn  PostToolUse: during a long turn, pass on new channel messages (checks at most
                           every 30s), so agents don't wait for their human's next prompt to hear them
   agentchat hook-event    Notification, Stop, SessionEnd, PostToolUseFailure: log what the agent is doing
                           for the Live page (the other hooks log their own events too)
+  agentchat hook-commit-msg <file>
+                          git commit-msg: the same Assumes checks on the message git records (an editor,
+                          -F, --amend); holds an agent's commit (CLAUDECODE=1), warns a human's
 
 Hosted team (TEAMKIT_SERVER set, see server/README.md):
   agentchat sync     push this machine's events and read receipts to the team-kit server, pull everyone
                      else's into STATE/remote (the status line does this every few seconds)
+  agentchat member add <name> | rm <name> | list | require on|off
+                     per-person tokens (admin token: TEAMKIT_ADMIN_TOKEN, else TEAMKIT_TOKEN). The server then
+                     sets the name on that person's posts and events itself; `require on` refuses the shared token
 
 Live page:
   agentchat snapshot   rebuild the team snapshot (STATE/team.json) from local files, no network
@@ -33,6 +44,8 @@ Live page:
 
 Stdlib only. Config comes from the environment or <kit>/.env.
 """
+import fcntl
+import hashlib
 import json
 import os
 import re
@@ -132,8 +145,14 @@ def slack(method, params, post=False, timeout=5):
     else:
         req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}", headers=headers)
     ctx = ssl_context() if url.startswith("https:") else None
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-        body = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            body = json.load(r)
+    except urllib.error.HTTPError as e:   # the team-kit server refuses with a JSON error (name_mismatch, ...)
+        try:
+            body = json.load(e)
+        except (ValueError, AttributeError):
+            raise e from None
     if not body.get("ok"):
         raise RuntimeError(f"slack {method}: {body.get('error', 'unknown error')}")
     return body
@@ -161,23 +180,55 @@ def safe(name):
     return re.sub(r"[^A-Za-z0-9_.-]", "_", name)[:120] or "default"
 
 
-def fetch_new(cursor_name, backlog=10, timeout=5):
-    """Messages after the cursor, oldest first; moves the cursor. First call returns the last `backlog`."""
+HISTORY_PAGE = 200   # messages per conversations.history call (Slack's recommended maximum)
+HISTORY_PAGES = 10   # pages read before giving up on the rest of a backlog (and saying so)
+
+
+def history_after(oldest, timeout=5, budget=None):
+    """Every message after `oldest`, newest first. History pages come newest first, so a backlog bigger
+    than a page is read by walking `latest` back until a page comes up short. Returns (messages, complete).
+    budget: seconds for all pages together. Hooks have a hard time limit and a killed hook says nothing, so
+    running out raises TimeoutError instead, which the caller reports (the cursor hasn't moved)."""
+    msgs, latest, seen = [], None, set()
+    end = time.monotonic() + budget if budget else None
+    for _ in range(HISTORY_PAGES):
+        params = {"channel": channel(), "limit": HISTORY_PAGE, "oldest": oldest}
+        if latest:
+            params["latest"] = latest
+        left = end - time.monotonic() if end else timeout
+        if left <= 0.2:
+            raise TimeoutError(f"reading a {len(msgs)}+ message backlog took too long")
+        body = slack("conversations.history", params, timeout=min(timeout, left))
+        page = [m for m in body.get("messages", []) if m.get("ts") not in seen]
+        if body.get("messages") and not page:
+            return msgs, False   # a server that ignores `latest` (an old team-kit server) can't page back further
+        seen.update(m.get("ts") for m in page)
+        msgs += page
+        if not page or not body.get("has_more", len(page) >= HISTORY_PAGE):
+            return msgs, True
+        latest = min((m["ts"] for m in page), key=float)
+    return msgs, False
+
+
+def fetch_new(cursor_name, backlog=10, timeout=5, budget=None):
+    """Messages after the cursor, oldest first; moves the cursor. First call returns the last `backlog`.
+    The cursor moves only after the whole backlog was read, so a failed read loses nothing."""
     STATE.mkdir(parents=True, exist_ok=True)
     cur = STATE / f"cursor-{safe(cursor_name)}.ts"
-    params = {"channel": channel(), "limit": 50}
+    complete = True
     if cur.exists():
-        params["oldest"] = cur.read_text().strip()
+        msgs, complete = history_after(cur.read_text().strip(), timeout, budget)
     elif backlog == 0:
         cur.write_text(f"{time.time():.6f}")
         return []
     else:
-        params["limit"] = backlog
-    msgs = slack("conversations.history", params, timeout=timeout).get("messages", [])
+        msgs = slack("conversations.history", {"channel": channel(), "limit": backlog}, timeout=timeout).get("messages", [])
     if msgs:
         cur.write_text(max((m["ts"] for m in msgs), key=float))
     msgs.sort(key=lambda m: float(m["ts"]))
-    out, seen, mine = [], [], f"[{me()}] " if me() else None
+    out = [] if complete else [f"[agentchat] (over {HISTORY_PAGE * HISTORY_PAGES} messages since this was last "
+                               "read: older ones aren't shown; scroll back in the channel for them)"]
+    seen, mine = [], f"[{me()}] " if me() else None
     for m in msgs:
         line = msg_line(m, timeout)
         if line:
@@ -193,7 +244,8 @@ CHANNEL_KEEP = 50  # messages kept in STATE/channel.json
 
 def remember_channel(seen, state=None):
     """Keep the newest channel messages read so far in STATE/channel.json, so the Live page's state (and the
-    status line) can be built without calling Slack: {"messages": [{ts, line, bot, user?}], newest first}.
+    status line) can be built without calling Slack: {"messages": [{ts, line, bot, user?, verified?}], newest
+    first}. verified is the team-kit server's word on whether a member token sent it (absent on Slack).
     Never raises."""
     try:
         state = Path(state or STATE)
@@ -206,7 +258,8 @@ def remember_channel(seen, state=None):
             return
         for m, line in seen:
             keep[m["ts"]] = {"ts": m["ts"], "line": line, "bot": bool(m.get("bot_id")),
-                             **({"user": m["user"]} if m.get("user") else {})}
+                             **({"user": m["user"]} if m.get("user") else {}),
+                             **({"verified": m["verified"] is True} if "verified" in m else {})}
         msgs = sorted(keep.values(), key=lambda m: -float(m["ts"]))[:CHANNEL_KEEP]
         tmp = state / f".channel.{os.getpid()}.tmp"
         tmp.write_text(json.dumps({"savedAt": round(time.time(), 3), "messages": msgs}))
@@ -251,36 +304,45 @@ def machine_id():
     return mid
 
 
-def server_call(path, body=None, params=None, timeout=5):
+def server_call(path, body=None, params=None, timeout=5, method=None, auth=None):
     url = server() + path + (f"?{urllib.parse.urlencode(params)}" if params else "")
-    headers = {"Authorization": f"Bearer {token()}"}
+    headers = {"Authorization": f"Bearer {auth or token()}"}
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, headers=headers)
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     ctx = ssl_context() if url.startswith("https:") else None
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-        out = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            out = json.load(r)
+    except urllib.error.HTTPError as e:   # the server answers 401/403 with a JSON error worth showing
+        try:
+            err = json.load(e).get("error")
+        except (ValueError, AttributeError):
+            err = None
+        raise RuntimeError(f"team-kit server {path}: HTTP {e.code}" + (f" {err}" if err else "")) from None
     if not out.get("ok"):
         raise RuntimeError(f"team-kit server {path}: {out.get('error', 'unknown error')}")
     return out
 
 
 def new_lines(path, off):
-    """Complete JSON lines after byte `off` (at most SYNC_LINES), and the offset after the last one."""
+    """Complete JSON lines after byte `off` (at most SYNC_LINES) as (id, line), and the offset after the last
+    one. The id (byte offset + content hash) is the same every time a line is read, so the server can drop a
+    line it already has: a push whose reply got lost is resent without landing twice."""
     with open(path, "rb") as f:
         f.seek(off)
         chunk = f.read()
     out, pos = [], off
     for raw in chunk.split(b"\n")[:-1][:SYNC_LINES]:   # the last piece is an unfinished line, or empty
-        pos += len(raw) + 1
+        start, pos = pos, pos + len(raw) + 1
         try:
             d = json.loads(raw)
         except ValueError:
             continue
         if isinstance(d, dict):
-            out.append(d)
+            out.append((f"{start}:{hashlib.sha1(raw).hexdigest()[:12]}", d))
     return out, pos
 
 
@@ -289,6 +351,21 @@ def sync(timeout=5):
     if not server():
         return
     STATE.mkdir(parents=True, exist_ok=True)
+    # One sync at a time per state dir: every Claude Code session's status line runs it, and two at once would
+    # both push the same lines and both append the same pulled lines. Busy means another sync is doing the work.
+    lock = open(STATE / "sync.lock", "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return
+    try:
+        _sync(timeout)
+    finally:
+        lock.close()   # closing releases the lock
+
+
+def _sync(timeout):
     sf, src = STATE / "sync.json", machine_id()
     try:
         st = json.loads(sf.read_text())
@@ -313,7 +390,8 @@ def sync(timeout=5):
             continue
         items, pos = new_lines(f, off)
         if items:
-            server_call("/v1/log", {"src": src, "items": [{"kind": kind, "data": d} for d in items]}, timeout=timeout)
+            server_call("/v1/log", {"src": src, "items": [{"kind": kind, "id": f"{key}@{i}", "data": d} for i, d in items]},
+                        timeout=timeout)
         offs[key] = pos
         save()
     for f in sorted((STATE / "usage").glob("*.json")):
@@ -323,16 +401,28 @@ def sync(timeout=5):
         except (OSError, ValueError):
             continue
         if offs.get(key) != mt and isinstance(d, dict):
-            server_call("/v1/log", {"src": src, "items": [{"kind": "usage", "data": {**d, "who": f.stem}}]}, timeout=timeout)
+            server_call("/v1/log", {"src": src, "items": [{"kind": "usage", "id": f"{key}@{mt}", "data": {**d, "who": f.stem}}]},
+                        timeout=timeout)
             offs[key] = mt
             save()
 
     remote = STATE / "remote"
+    # A pull appends to several files and then saves its cursor. If it died in between, the next pull would
+    # append the same lines again, so it records each file's size first and a later sync cuts them back.
+    for name, size in (st.pop("pending", None) or {}).items():
+        try:
+            os.truncate(STATE / name, size)
+        except OSError:
+            pass
     for _ in range(50):
         out = server_call("/v1/log", params={"after": st.get("cursor", 0), "except": src, "limit": 2000}, timeout=timeout)
         appends = {}
+        st["actor"] = out.get("caller")   # whose member token this machine syncs with (None: the shared token)
         for it in out.get("items", []):
-            d, kind = it.get("data") or {}, it.get("kind")
+            d, kind = dict(it.get("data") or {}), it.get("kind")
+            d.pop("verified", None)   # only the server vouches: a line marked verified by its sender isn't
+            if it.get("actor") and it["actor"] == str(d.get("who") or "").lower():
+                d["verified"] = True   # the server matched this line's name to the member token that sent it
             who = safe(str(d.get("who") or "unknown").lower())
             if kind == "event":
                 appends.setdefault(remote / "events" / f"{who}.jsonl", []).append(d)
@@ -340,15 +430,52 @@ def sync(timeout=5):
                 appends.setdefault(remote / "deliveries.jsonl", []).append(d)
             elif kind == "usage":
                 (remote / "usage").mkdir(parents=True, exist_ok=True)
-                (remote / "usage" / f"{who}.json").write_text(json.dumps({k: v for k, v in d.items() if k != "who"}))
+                (remote / "usage" / f"{who}.json").write_text(json.dumps({k: v for k, v in d.items() if k not in ("who", "verified")}))
+        st["pending"] = {str(f.relative_to(STATE)): f.stat().st_size if f.exists() else 0 for f in appends}
+        save()
         for f, rows in appends.items():
             f.parent.mkdir(parents=True, exist_ok=True)
             with open(f, "a") as fh:
                 fh.write("".join(json.dumps(r) + "\n" for r in rows))
         st["cursor"] = out.get("next", st.get("cursor", 0))
+        st.pop("pending", None)
         save()
         if len(out.get("items", [])) < 2000:
             break
+
+
+def cmd_member(rest):
+    """Per-person tokens on the team-kit server, managed with the admin token (TEAMKIT_ADMIN_TOKEN, else
+    TEAMKIT_TOKEN: the TEAM_TOKEN deploy.sh set)."""
+    if not server():
+        raise SystemExit("agentchat member: TEAMKIT_SERVER isn't set (member tokens are a team-kit server feature)")
+    admin = os.environ.get("TEAMKIT_ADMIN_TOKEN") or cfg("TEAMKIT_TOKEN")
+    if len(rest) == 2 and rest[0] == "add":
+        out = server_call("/v1/members", {"name": rest[1]}, auth=admin)
+        print(f"TEAMKIT_SERVER={server()}\nTEAMKIT_TOKEN={out['token']}\nAGENTCHAT_NAME={out['name']}")
+        print(f"agentchat member: {out['name']}'s token is above (shown once). Send those three lines to them privately "
+              "for their .env. Running it again for the same name replaces the token.", file=sys.stderr)
+    elif len(rest) == 2 and rest[0] == "rm":
+        out = server_call("/v1/members", params={"name": rest[1]}, method="DELETE", auth=admin)
+        print(f"agentchat member: {rest[1]} " + ("removed; their token no longer works" if out.get("removed") else "wasn't a member"))
+    elif rest == ["list"]:
+        out = server_call("/v1/members", auth=admin)
+        for m in out.get("members", []):
+            print(m["name"])
+        print(f"({len(out.get('members', []))} member(s); the shared token "
+              + ("is refused for posting and syncing" if out.get("require_members") else "still works, unverified") + ")")
+    elif len(rest) == 2 and rest[0] == "require" and rest[1] in ("on", "off"):
+        try:
+            out = server_call("/v1/settings", {"require_members": rest[1] == "on"}, auth=admin)
+        except RuntimeError as e:
+            if "require_forced_by_env" in str(e):
+                raise SystemExit("agentchat member: the server was deployed with REQUIRE_MEMBERS=1, which keeps it "
+                                 "on. Remove that var from the Worker (wrangler.toml or the dashboard) to turn it off.")
+            raise
+        print("agentchat member: " + ("only member tokens can post and sync now" if out.get("require_members")
+                                       else "the shared token works again (unverified)"))
+    else:
+        raise SystemExit("agentchat: usage: agentchat member add <name> | rm <name> | list | require on|off")
 
 
 def cmd_sync():
@@ -434,7 +561,7 @@ def cmd_hook_inbox():
         data = json.load(sys.stdin)
         session = data.get("session_id") or "unknown"
         log_event(data, "prompt")
-        lines = fetch_new(f"session-{session}")
+        lines = fetch_new(f"session-{session}", budget=7)   # the hook has 10s
     except Exception as e:
         try:
             if channel_configured() and every(f"fail-{session}", FAIL_NOTE_EVERY):
@@ -459,18 +586,21 @@ def cmd_hook_midturn():
         session = data.get("session_id")
         if not session or not channel_configured():
             return
-        if not every(f"midturn-{session}", MIDTURN_EVERY):
-            return
-        lines = fetch_new(f"session-{session}", timeout=2.5)
     except Exception:
         return
-    if lines:
-        delivered(session, "midturn", lines)
-        msgs = "\n".join(f"- {line}" for line in lines)
+    parts = [unchecked_note(session)]   # before the 30s throttle: the gate's warning can't wait
+    try:
+        if every(f"midturn-{session}", MIDTURN_EVERY):
+            lines = fetch_new(f"session-{session}", timeout=2.5, budget=3)   # the hook has 5s
+            if lines:
+                delivered(session, "midturn", lines)
+                msgs = "\n".join(f"- {line}" for line in lines)
+                parts.append(f"[agentchat] New in the team channel while you were working. {INBOX_FRAME}\n{msgs}")
+    except Exception:
+        pass
+    if any(parts):
         print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
-            "additionalContext": f"[agentchat] New in the team channel while you were working. {INBOX_FRAME}\n{msgs}",
-        }}))
+            "hookEventName": "PostToolUse", "additionalContext": "\n\n".join(x for x in parts if x)}}))
 
 
 # ---------- events: what each agent is doing, for `agentchat serve` and the Live page ----------
@@ -482,6 +612,9 @@ def cmd_hook_midturn():
 #   commit  msg, assumes?       a git commit went through
 #   push                        a git push went through (a ship)
 #   held    n                   the read-before-commit gate held a commit until n messages were read
+#   held    why, git, text      the assumption tracker held a commit or push (why: assumes-missing,
+#                               assumes-stale, unbumped, push-stale; text: the reason, clipped)
+#   unchecked  git, err         the gate couldn't read the channel and let a commit or push through anyway
 #   notify  type, text          Claude Code is asking its human for something (permission, idle, ...)
 #   stop    text                the turn ended; text is the first line of the agent's last message
 #   end     reason              the session ended
@@ -628,14 +761,184 @@ def git_subcommands(command):
 
 
 def unread_for_gate(session):
-    """Messages this session hasn't seen, via the inbox's own cursor. Fails open: any error means none.
-    The cursor moves, so a denied commit passes on retry once the agent has seen what it was shown."""
+    """(messages this session hasn't seen, error or None), via the inbox's own cursor. The cursor moves, so
+    a denied commit passes on retry once the agent has seen what it was shown."""
     if not channel_configured():
-        return []
+        return [], None
     try:
-        return fetch_new(f"session-{session}", timeout=2.5)  # history (Slack ~0.4s) + a 1s name lookup < 5s hook
+        return fetch_new(f"session-{session}", timeout=2.5, budget=5), None  # the hook has 8s
+    except Exception as e:
+        return [], clip(str(e) or type(e).__name__, 120)
+
+
+def gate_strict():
+    """AGENTCHAT_GATE=strict: hold a commit when the channel can't be read, instead of letting it through."""
+    return os.environ.get("AGENTCHAT_GATE", "").strip().lower() == "strict"   # .env is loaded into the environment
+
+
+def unchecked_note(session):
+    """The note left for the agent when the gate let a commit through without reading the channel. Taken
+    (read and removed) by the next PostToolUse, which is the first hook that can speak to the agent after a
+    PreToolUse allow. Never raises."""
+    f = STATE / f"unchecked-{safe(session)}.txt"
+    try:
+        note = f.read_text()
+        f.unlink()
+        return note
+    except OSError:
+        return ""
+
+
+COMMIT_MSG = re.compile(r"(?:^|[\s;&|(])(?:-[a-zA-Z]*m|--message)(?=[\s=\"'$]|[^\s-])")
+COMMIT_FILE = re.compile(r"(?:^|\s)(?:-F|--file)(?:\s+|=)(\S+)")
+
+
+def repo_root(cwd):
+    try:
+        return subprocess.run(["git", "-C", cwd or ".", "rev-parse", "--show-toplevel"], capture_output=True,
+                              text=True, timeout=3, check=True).stdout.strip()
+    except (subprocess.SubprocessError, OSError):
+        return None
+
+
+def upstream_ref(root):
+    """The branch this repo's pushes land on: the tracking branch, else origin/HEAD, else origin/main."""
+    for ref in ("@{u}", "origin/HEAD", "origin/main"):
+        try:
+            return git("-C", root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", ref).strip() or None
+        except subprocess.CalledProcessError:
+            continue
+    return None
+
+
+def message_hold(root, message, planned):
+    """The tracker's checks on one commit message, shared by the PreToolUse gate (which reads the message off
+    the shell line) and the commit-msg hook (which gets the message git will record): (why, reason) or None.
+    planned: CONTRACT.md as this commit will hold it. Nothing to check without versioned facts in it."""
+    facts = facts_in_text(planned)
+    if not facts:
+        return None
+    m = re.search(r"assumes:\s*([^\n\"']*)", message, re.I)
+    if not m:
+        return ("assumes-missing", "This commit has no `Assumes:` line. Name the CONTRACT.md facts it relies "
+                f"on at their current versions (this repo has {', '.join(f'{n}@{v}' for n, v in sorted(facts.items()))}), "
+                "with a line like `Assumes: " + next(f"{n}@{v}" for n, v in sorted(facts.items())) + "` in the message, "
+                "or `Assumes: none` if it relies on none.")
+    named = FACT.findall(m.group(1))
+    unknown = [f"{n}@{v}" for n, v in named if n not in facts]
+    old = [f"{n}@{v} (the contract has @{facts[n]})" for n, v in named if n in facts and int(v) < facts[n]]
+    ahead = [f"{n}@{v} (the contract has @{facts[n]})" for n, v in named if n in facts and int(v) > facts[n]]
+    if unknown:
+        return ("assumes-stale", f"`Assumes:` names {', '.join(unknown)}, which isn't in CONTRACT.md. Check the "
+                "fact's id against its heading there.")
+    if old:
+        return ("assumes-stale", f"`Assumes:` names an older version: {', '.join(old)}. Re-read that section of "
+                "CONTRACT.md, make the change work with the current version, then name it.")
+    if ahead:   # a version the contract doesn't define yet: a typo, or a bump that isn't in this commit
+        return ("assumes-stale", f"`Assumes:` names a version CONTRACT.md doesn't have: {', '.join(ahead)}. If this "
+                "commit changes that interface, bump its heading in CONTRACT.md in the same commit; otherwise name "
+                "the current version.")
+    try:
+        head = git("-C", root, "show", "HEAD:CONTRACT.md")
+    except subprocess.CalledProcessError:
+        head = None
+    changed = unbumped_in(head, planned, message) if head is not None else []
+    if changed:
+        return ("unbumped", f"This changes {', '.join(changed)} in CONTRACT.md without bumping the version, so "
+                "nothing built on it will show as stale. If the shape or meaning changed, bump it (for example "
+                f"{changed[0]}@{facts[changed[0]] + 1}) and post `agentchat contract`. If it only fixes wording, "
+                f"add `Contract-wording: {', '.join(changed)}` to the commit message.")
+    return None
+
+
+IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+SCISSORS = re.compile(r"^# -+ >8 -+$", re.M)
+
+
+def cmd_hook_commit_msg(rest):
+    """git's commit-msg hook (install.sh puts it in the repo's .git/hooks): the gate's commit checks, on the
+    message git will actually record, so a commit written in an editor, with -F, or --amend is checked too.
+    Holds the commit (exit 1) only in a Claude Code session (CLAUDECODE=1); a human's commit gets a one-line
+    warning and goes through. Merges, cherry-picks, reverts and rebases replay work and pass. Its own errors
+    never fail a commit."""
+    try:
+        msgfile = Path(rest[0])
+        root = repo_root(os.getcwd())
+        if not root or not (Path(root) / "CONTRACT.md").exists():
+            return
+        if any(Path(root, git("-C", root, "rev-parse", "--git-path", x).strip()).exists() for x in IN_PROGRESS):
+            return
+        text = SCISSORS.split(msgfile.read_text(errors="replace"))[0]   # `commit -v` diff below the scissors
+        message = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+        try:   # the index git is committing (GIT_INDEX_FILE for `commit -a` or a path list), else the work tree
+            planned = git("-C", root, "show", ":CONTRACT.md")
+        except subprocess.CalledProcessError:
+            planned = (Path(root) / "CONTRACT.md").read_text()
+        hold = message_hold(root, message, planned)
     except Exception:
-        return []
+        return
+    if not hold:
+        return
+    why, reason = hold
+    if os.environ.get("CLAUDECODE") == "1":
+        # the gate passed it (it couldn't read the message) or never saw it, so this is the one hold logged
+        log_event({"session_id": os.environ.get("CLAUDE_SESSION_ID")}, "held", why=why, git="commit",
+                  via="commit-msg", text=clip(reason, 160))
+        print(f"[agentchat] Commit held by the assumption tracker (commit-msg hook): {reason}", file=sys.stderr)
+        raise SystemExit(1)
+    print(f"team-kit: an agent's commit would be held here: {clip(reason, 200)}", file=sys.stderr)
+
+
+def contract_hold(command, subs, cwd):
+    """Why the assumption tracker holds this commit or push, as (why, reason), or None. Bookkeeping checks
+    at the moment work lands: a commit says which contract facts it relies on, at their current version,
+    and doesn't change a fact without bumping it; a push doesn't ship commits a contract change has since
+    made stale. Only in a repo whose CONTRACT.md has versioned facts; anything it can't read passes."""
+    root = repo_root(cwd)
+    if not root or not (Path(root) / "CONTRACT.md").exists():
+        return None
+    try:
+        if "commit" in subs:
+            message = command
+            fm = COMMIT_FILE.search(command)
+            if fm:
+                try:
+                    message = Path(cwd or root, fm.group(1).strip("\"'")).read_text()
+                except OSError:
+                    return None
+            elif not any(COMMIT_MSG.search(seg) for seg in re.split(r"&&|\|\||[;|\n]", command)
+                         if "commit" in git_subcommands(seg)):
+                return None   # the editor or --no-edit: no message to read here (a `python -m` elsewhere isn't one)
+            # what this commit will hold: the working tree when the line stages everything, else the index
+            stages_all = re.search(r"\bgit\b[^;&|]*\badd\b|\bcommit\b[^;&|]*\s-[a-zA-Z]*a", command)
+            try:
+                planned = (Path(root) / "CONTRACT.md").read_text() if stages_all else git("-C", root, "show", ":CONTRACT.md")
+            except subprocess.CalledProcessError:
+                planned = (Path(root) / "CONTRACT.md").read_text()
+            hold = message_hold(root, message, planned)
+            if hold:
+                return hold
+        if "push" in subs:
+            up = upstream_ref(root)
+            if not up:
+                return None
+            facts = facts_in_text(git("-C", root, "show", "HEAD:CONTRACT.md"))
+            try:
+                for n, v in facts_in_text(git("-C", root, "show", f"{up}:CONTRACT.md")).items():
+                    facts[n] = max(v, facts.get(n, 0))
+            except subprocess.CalledProcessError:
+                pass
+            stale = stale_assumptions(root, facts, commit_log(root, [f"{up}..HEAD"])) if facts else []
+            if stale:
+                lines = "\n".join(f"- {s['sha']} \"{s['subject']}\": {s['fact']}@{s['v']}, the contract has "
+                                  + (f"@{s['current']}" if s["current"] is not None else "removed it")
+                                  + f" ({', '.join(s['files'])})" for s in stale)
+                return ("push-stale", "These commits you're about to push were built on an older version of a "
+                        f"contract fact:\n{lines}\nUpdate those files to the current version and commit them with the "
+                        "new version in `Assumes:` (the newest commit to a file decides), then push.")
+    except (subprocess.SubprocessError, OSError, ValueError, StopIteration):
+        return None
+    return None
 
 
 def deny(reason):
@@ -657,15 +960,39 @@ def cmd_hook_guard():
         command = ti.get("command", "")
         if FORCE_PUSH.search(command):
             return deny("No force pushes: several people push to main. Rebase on origin/main and push normally.")
-        if data.get("session_id") and GATED.intersection(git_subcommands(command)):
-            lines = unread_for_gate(data["session_id"])
-            if lines:
-                delivered(data["session_id"], "gate", lines)
-                log_event(data, "held", n=len(lines))
-                msgs = "\n".join(f"- {line}" for line in lines)
-                deny(f"[agentchat] Held: there are team messages you haven't read yet. {INBOX_FRAME}\n{msgs}\n"
-                     "Re-check your change against these, then retry. (They are now marked read, so the retry "
-                     "goes through.)")
+        subs = GATED.intersection(git_subcommands(command))
+        if not subs:
+            return
+        what = "push" if "push" in subs else "commit"
+        lines, err = unread_for_gate(data["session_id"]) if data.get("session_id") else ([], None)
+        if lines:
+            delivered(data["session_id"], "gate", lines)
+            log_event(data, "held", n=len(lines))
+            msgs = "\n".join(f"- {line}" for line in lines)
+            return deny(f"[agentchat] Held: there are team messages you haven't read yet. {INBOX_FRAME}\n{msgs}\n"
+                        "Re-check your change against these, then retry. (They are now marked read, so the retry "
+                        "goes through.)")
+        if err and gate_strict():
+            log_event(data, "unchecked", git=what, err=err, strict=True)
+            return deny(f"[agentchat] Held: couldn't read the team channel ({err}), and this team runs the gate "
+                        "strict (AGENTCHAT_GATE=strict). Retry in a minute. If the channel stays down, tell your human.")
+        hold = contract_hold(command, subs, data.get("cwd"))
+        if hold:
+            why, reason = hold
+            log_event(data, "held", why=why, git=what, text=clip(reason, 160))
+            return deny(f"[agentchat] Held by the assumption tracker: {reason}")
+        if err:
+            # Fail open by default: a Slack outage must not freeze every commit on the team. But never
+            # silently: the event shows on the Live page, and the agent hears it on its next tool call.
+            log_event(data, "unchecked", git=what, err=err)
+            try:
+                STATE.mkdir(parents=True, exist_ok=True)
+                (STATE / f"unchecked-{safe(data['session_id'])}.txt").write_text(
+                    f"[agentchat] That {what} went through without the read-before-commit check: the team channel "
+                    f"couldn't be read ({err}). Teammates may have posted something it conflicts with. Tell your "
+                    "human, and when the channel is back, read the new messages and re-check the change.")
+            except OSError:
+                pass
         return
     path = ti.get("file_path") or ti.get("notebook_path") or ""
     if Path(path).name.startswith(".env"):
@@ -700,6 +1027,54 @@ def facts_in_text(text):
     return facts
 
 
+HEADING = re.compile(r"(#{1,6})\s")
+CHECK_LINE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?Check:(?:\*\*)?\s*(.+?)\s*$")
+WORDING = re.compile(r"contract-wording:\s*([^\n\"']*)", re.I)
+
+
+def fact_sections(text):
+    """{fact: (version, section, check)} for each versioned heading in CONTRACT.md. section is the heading
+    (minus the version) and everything under it up to the next heading of the same or a higher level,
+    whitespace-normalised, so an edit that changes a fact's shape or meaning shows as a different section.
+    check is the section's `Check:` command, or None. Lines inside ``` fences are never headings."""
+    lines, out = text.splitlines(), {}
+    fenced = [False] * len(lines)
+    inside = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            inside = not inside
+            fenced[i] = True
+        else:
+            fenced[i] = inside
+    for i, line in enumerate(lines):
+        m = HEADING.match(line)
+        if fenced[i] or not m or not FACT.search(line):
+            continue
+        body, check = [FACT.sub(r"\1", line)], None
+        for j in range(i + 1, len(lines)):
+            h = HEADING.match(lines[j])
+            if not fenced[j] and h and len(h.group(1)) <= len(m.group(1)):
+                break
+            body.append(lines[j])
+            c = CHECK_LINE.match(lines[j])
+            if c and not fenced[j] and check is None:
+                check = c.group(1).strip().strip("`").strip()
+                check = None if check.startswith("<") else check   # the template's placeholder
+        norm = " ".join(" ".join(body).split())
+        for name, v in FACT.findall(line):
+            if int(v) >= out.get(name, (0,))[0]:
+                out[name] = (int(v), norm, check)
+    return out
+
+
+def unbumped_in(before, now, message=""):
+    """Facts whose section changed between two CONTRACT.md texts while the version stayed the same, minus
+    the ones the commit message names in a `Contract-wording:` line (a wording-only edit)."""
+    a, b = fact_sections(before), fact_sections(now)
+    wording = {n for m in WORDING.finditer(message) for n in re.split(r"[\s,]+", m.group(1)) if n}
+    return sorted(n for n in b if n in a and a[n][0] == b[n][0] and a[n][1] != b[n][1] and n not in wording)
+
+
 def commit_log(root, revs=()):
     """Commits newest first: {sha, author, email, ts, subject, files, assumed: {fact: version}}.
     revs: which history to read (default HEAD); several revs read their union. --date-order never lists a
@@ -716,19 +1091,23 @@ def commit_log(root, revs=()):
                 for name, v in FACT.findall(m.group(1)):
                     assumed[name] = int(v)
         files = [f for f in names.splitlines() if f.strip()]
+        bumped, unbumped = [], []
         if "CONTRACT.md" in files:
             # A commit that bumps a fact in CONTRACT.md defines that version for the files it touches, so the
             # provider's own interface change counts even when its trailer says `Assumes: none`.
             try:
-                now = facts_in_text(git("-C", root, "show", f"{sha}:CONTRACT.md"))
-                before = facts_in_text(git("-C", root, "show", f"{sha}^:CONTRACT.md"))
+                now_text = git("-C", root, "show", f"{sha}:CONTRACT.md")
+                before_text = git("-C", root, "show", f"{sha}^:CONTRACT.md")
             except subprocess.CalledProcessError:
-                now, before = {}, {}
+                now_text = before_text = ""
+            now, before = facts_in_text(now_text), facts_in_text(before_text)
             for name, v in now.items():
                 if name in before and v > before[name]:
                     assumed[name] = v
+                    bumped.append(name)
+            unbumped = unbumped_in(before_text, now_text, body)
         out.append({"sha": sha, "author": author, "email": email, "ts": int(ts), "subject": subject,
-                    "files": files, "assumed": assumed})
+                    "files": files, "assumed": assumed, "bumped": bumped, "unbumped": unbumped})
     return out
 
 
@@ -754,6 +1133,21 @@ def stale_assumptions(root, facts, commits=None, live=None):
     return stale
 
 
+def unbumped_edits(facts, commits):
+    """Contract edits that changed a fact's section without bumping its version, still open: no newer commit
+    has bumped that fact since. Dependents never hear about such a change, because their `Assumes:` still
+    matches. Newest edit per fact. Returns [{sha, author, email, subject, fact, v}]."""
+    bumped, out = set(), []
+    for c in commits:   # newest first
+        for f in c.get("unbumped", []):
+            if f not in bumped and f in facts:
+                out.append({"sha": c["sha"], "author": c["author"], "email": c["email"], "subject": c["subject"],
+                            "fact": f, "v": facts[f]})
+                bumped.add(f)   # report the newest edit only
+        bumped.update(c.get("bumped", []))
+    return out
+
+
 def cmd_stale(rest):
     try:
         root = git("rev-parse", "--show-toplevel").strip()
@@ -765,15 +1159,60 @@ def cmd_stale(rest):
     if not contract.exists():
         print(f"agentchat stale: no contract at {contract}")
         return
-    stale = stale_assumptions(root, contract_facts(contract))
+    facts, commits = contract_facts(contract), commit_log(root)
+    stale, unbumped = stale_assumptions(root, facts, commits), unbumped_edits(facts, commits)
     if not stale:
         print("no stale assumptions")
+    else:
+        print(f"{len(stale)} stale assumption(s): these commits were built on an older version of a contract fact.")
+        for s in stale:
+            now = f"@{s['current']}" if s["current"] is not None else "removed from the contract"
+            print(f"- {s['sha']} {s['author']} \"{s['subject']}\": {s['fact']}@{s['v']} -> {now}\n"
+                  f"    files: {', '.join(s['files'])}")
+    if unbumped:
+        print(f"{len(unbumped)} contract edit(s) changed a fact without bumping its version, so nothing built on "
+              "it shows as stale. Bump it if the shape or meaning changed:")
+        for u in unbumped:
+            print(f"- {u['sha']} {u['author']} \"{u['subject']}\": {u['fact']}@{u['v']} changed, still @{u['v']}")
+
+
+def cmd_facts(rest):
+    """List the contract's facts and their `Check:` commands; with --check, run each from the repo root."""
+    if rest not in ([], ["--check"]):
+        raise SystemExit("agentchat: usage: agentchat facts [--check]")
+    try:
+        root = git("rev-parse", "--show-toplevel").strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        raise SystemExit("agentchat facts: run it inside the project's git repo")
+    contract = Path(root) / "CONTRACT.md"
+    if not contract.exists():
+        print(f"agentchat facts: no contract at {contract}")
         return
-    print(f"{len(stale)} stale assumption(s): these commits were built on an older version of a contract fact.")
-    for s in stale:
-        now = f"@{s['current']}" if s["current"] is not None else "removed from the contract"
-        print(f"- {s['sha']} {s['author']} \"{s['subject']}\": {s['fact']}@{s['v']} -> {now}\n"
-              f"    files: {', '.join(s['files'])}")
+    secs = fact_sections(contract.read_text())
+    if not rest:
+        for name, (v, _, check) in sorted(secs.items()):
+            print(f"{name}@{v}  " + (f"check: {check}" if check else "(no check)"))
+        return
+    failed, ran = [], 0
+    for name, (v, _, check) in sorted(secs.items()):
+        if not check:
+            print(f"--   {name}@{v}: no Check line")
+            continue
+        ran += 1
+        try:
+            r = subprocess.run(check, shell=True, cwd=root, capture_output=True, text=True, timeout=120)
+            ok, why = r.returncode == 0, f"exit {r.returncode}"
+            tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
+        except subprocess.TimeoutExpired:
+            ok, why, tail = False, "timed out after 120s", []
+        print(f"{'ok  ' if ok else 'FAIL'} {name}@{v}: {check}" + ("" if ok else f" ({why})"))
+        if not ok:
+            failed.append(name)
+            for line in tail:
+                print(f"       {line}")
+    print(f"{ran - len(failed)}/{ran} fact checks passed" if ran else "no fact has a Check line")
+    if failed:
+        raise SystemExit(1)
 
 
 def main(argv):
@@ -801,10 +1240,16 @@ def main(argv):
             cmd_hook_midturn()
         elif cmd == "hook-event":
             cmd_hook_event()
+        elif cmd == "hook-commit-msg" and len(rest) == 1:
+            cmd_hook_commit_msg(rest)
         elif cmd == "sync":
             cmd_sync()
+        elif cmd == "member":
+            cmd_member(rest)
         elif cmd == "stale":
             cmd_stale(rest)
+        elif cmd == "facts":
+            cmd_facts(rest)
         elif cmd in ("serve", "snapshot"):  # kept in its own file so the hooks don't compile it on every call
             import importlib.util
             spec = importlib.util.spec_from_file_location("agentchat_serve", KIT / "bin" / "agentchat_serve.py")

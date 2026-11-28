@@ -31,7 +31,9 @@ Use the same names as everyone's `AGENTCHAT_NAME`.
 
 One section per arrow between areas: who calls whom, the exact shape, and a real sample. Stub every interface with fake data first, so every area can build in parallel from minute one.
 
-Each heading is a versioned fact, `<fact.id>@<version>`. Changing a fact's shape or meaning bumps its version in the same push, then `agentchat contract "results.score@2: <the change>"`. Commits say which facts they rely on (`Assumes:`), so `agentchat stale` can find work built on an old version.
+Each heading is a versioned fact, `<fact.id>@<version>`. Changing a fact's shape or meaning bumps its version in the same push, then `agentchat contract "results.score@2: <the change>"`. Commits say which facts they rely on (`Assumes:`), so `agentchat stale` can find work built on an old version. The commit gate holds a commit with no `Assumes:` line or an old version in it, and an edit to a fact's section that doesn't bump it (a wording-only fix says `Contract-wording: <fact.id>` in the commit message).
+
+Give each fact a `Check:` line: a command that fails if the interface breaks (a contract test with the sample below). `agentchat facts --check` runs them all. `Assumes:` only records what a commit was built on; the check is what tests it.
 
 ### results.score@1: <area A> → <area B>
 
@@ -39,6 +41,7 @@ Each heading is a versioned fact, `<fact.id>@<version>`. Changing a fact's shape
 - **Input:**
 - **Output:**
 - **Sample:**
+- **Check:** <a command that fails if this shape breaks, e.g. `python3 -m pytest tests/test_results_score.py`>
 
 ```json
 ```
@@ -47,6 +50,7 @@ Each heading is a versioned fact, `<fact.id>@<version>`. Changing a fact's shape
 
 `./check` must pass on `main` at all times. It runs:
 
+- `agentchat facts --check` (each interface's `Check:` line)
 -
 
 ## Git

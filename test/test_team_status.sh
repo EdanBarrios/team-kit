@@ -39,6 +39,10 @@ notify() { AGENTCHAT_STATE=$T AGENTCHAT_NAME=$1 TEAMKIT_NOTIFY_DRY=1 python3 bin
 python3 -c "import json; p='$T/team.json'; t=json.load(open(p)); t['needs'].append({'id':'n9','for':'edan','action':'Answer','title':'new ask'}); json.dump(t,open(p,'w'))"
 [[ $(notify edan) == *"new ask"* ]] || fail "a new task for you alerts"; pass
 [[ -z $(notify edan) ]] || fail "only once"; pass
+echo '{"n9": 1' > "$T/notified.json"   # a damaged file (two writers at once used to cause this)
+python3 -c "import json; p='$T/team.json'; t=json.load(open(p)); t['needs'].append({'id':'n9b','for':'edan','action':'Answer','title':'after damage'}); json.dump(t,open(p,'w'))"
+[[ $(notify edan) == *"after damage"* ]] || fail "a damaged seen-file alerts rather than going silent"; pass
+ls "$T"/notified.json.*.tmp >/dev/null 2>&1 && fail "no temp file left behind"; pass
 rm -f "$T/notified.json"; notify keon >/dev/null
 python3 -c "import json; p='$T/team.json'; t=json.load(open(p)); t['needs'].append({'id':'n10','for':'edan','title':'not keon'}); json.dump(t,open(p,'w'))"
 [[ -z $(notify keon) ]] || fail "someone else's task doesn't alert you"; pass

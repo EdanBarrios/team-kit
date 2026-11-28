@@ -14,7 +14,9 @@ from datetime import datetime
 T0 = datetime(2026, 11, 24, 19, 0).timestamp(); now = T0 + 100 * 60; m = lambda x: T0 + x * 60
 by = {"alice": [{"ts": m(1), "kind": "prompt"}, {"ts": m(5), "kind": "tool", "file": "a.py"}, {"ts": m(10), "kind": "stop"},
                 {"ts": m(16), "kind": "prompt"}, {"ts": m(20), "kind": "check", "ok": False}, {"ts": m(30), "kind": "check", "ok": True},
-                {"ts": m(31), "kind": "held", "n": 1}, {"ts": m(40), "kind": "notify", "type": "permission_prompt"},
+                {"ts": m(31), "kind": "held", "n": 1}, {"ts": m(32), "kind": "unchecked", "git": "commit", "err": "x"},
+                {"ts": m(33), "kind": "unchecked", "git": "commit", "err": "x", "strict": True},
+                {"ts": m(40), "kind": "notify", "type": "permission_prompt"},
                 {"ts": m(42), "kind": "tool"}, {"ts": m(90), "kind": "stop"}],
       "bob": [{"ts": m(2), "kind": "prompt"}, {"ts": m(50), "kind": "stop"}, {"ts": m(60), "kind": "end"}]}
 merges = [{"who": "alice", "ts": m(35), "title": "b", "areas": ["web"]}, {"who": "bob", "ts": m(12), "title": "a", "areas": []},
@@ -34,5 +36,6 @@ assert c["readers"] == [{"who": "bob", "min": 6.0}] and c["unread"] == [] and st
 P = {p["id"]: p for p in st["people"]}
 assert P["alice"]["merges"] == 2 and P["alice"]["checks"] == {"pass": 1, "fail": 1} and P["alice"]["held"] == 1, P["alice"]
 assert P["alice"]["turns"] == 2 and P["bob"]["waits"] == 0 and st["caught"]["held"] == 1, P
+assert st["caught"]["unchecked"] == 1 and P["alice"]["unchecked"] == 1, st["caught"]   # a strict hold isn't unchecked
 PY
 echo "ok   stats: merges per bar and person, waits on a person, contract read times, gate holds"

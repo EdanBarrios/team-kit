@@ -294,8 +294,10 @@ def cmd_notify():
         with open(seen_path()) as f:
             seen = json.load(f)
         first_run = False
-    except (OSError, ValueError):
+    except OSError:          # no file yet: starting up
         seen, first_run = {}, True
+    except ValueError:       # a damaged file isn't a first run: alert what's open rather than miss something
+        seen, first_run = {}, False
     current = {n["id"]: n for n in open_needs(team, who) if n.get("id")}
     for nid, n in current.items():
         if nid in seen:
@@ -307,7 +309,7 @@ def cmd_notify():
     seen = {k: v for k, v in seen.items() if k in current}
     try:
         os.makedirs(state_dir(), exist_ok=True)
-        tmp = seen_path() + ".tmp"
+        tmp = f"{seen_path()}.{os.getpid()}.tmp"   # every session's status line runs this: one temp file each
         with open(tmp, "w") as f:
             json.dump(seen, f)
         os.replace(tmp, seen_path())

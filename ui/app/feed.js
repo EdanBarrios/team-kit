@@ -10,7 +10,10 @@
     fetch("/api/state", { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (team) {
-        if (team.source !== "live") return;
+        if (team.source !== "live") {
+          if (live) throw new Error("not live");   // it was live: say so and keep trying, don't freeze
+          return;                                  // never was (served by something else): keep sample.js
+        }
         live = true;
         window.TEAM = team;
         window.dispatchEvent(new CustomEvent("team:update", { detail: team }));

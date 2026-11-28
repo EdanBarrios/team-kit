@@ -26,7 +26,8 @@ if [ "${1:-}" = "--connect" ]; then
   cat .team-env >> "$env_file.tmp" && mv "$env_file.tmp" "$env_file"
 fi
 
-code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat .team-token)" "$url/v1/log?after=0&limit=1")
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat .team-token)" "$url/v1/members")   # the team token can always reach this one
 [ "$code" = 200 ] && echo "team-kit server is up at $url" || echo "Deployed to $url, but a test call returned $code (the secret can take a few seconds)"
 if [ "${1:-}" = "--connect" ]; then echo "This kit's .env now points at it."
 else echo "Nothing switched yet. When the team is ready: ./deploy.sh --connect here, and each teammate adds server/.team-env's two lines to their .env."; fi
+echo "To give each person their own token (the server then vouches for who posted what): agentchat member add <name>. See server/README.md."

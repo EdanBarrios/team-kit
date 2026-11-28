@@ -210,8 +210,13 @@ def person_state(evs):
         s = f"Committed: {last['msg']}" if last.get("msg") else "Committed"
     elif k == "check":
         s = "./check passing"
+    elif k == "held" and last.get("why"):
+        s = f"{(last.get('git') or 'commit').capitalize()} held by the assumption tracker"
     elif k == "held":
         s = f"Commit held until it reads {last.get('n', 'new')} team message(s)"
+    elif k == "unchecked":
+        s = (f"{(last.get('git') or 'commit').capitalize()} held: the team channel can't be read" if last.get("strict")
+             else f"{(last.get('git') or 'commit').capitalize()} went through without the channel check")
     elif edits:
         s = f"Working on {edits[-1]['file']}"
     elif k == "prompt":
@@ -263,9 +268,10 @@ def contract_text_facts(text, ac):
     return sum(facts_from_text(text or "", ac).values())
 
 
-def build_state(events, deliveries, repo, messages, now=None, name="", env=None, usage=None):
+def build_state(events, deliveries, repo, messages, now=None, name="", env=None, usage=None, me_verified=False):
     """The TEAM object. events/deliveries: lists of dicts from the spool. repo: project root or None.
-    messages: [(slack message, line as agents saw it)], newest first."""
+    messages: [(slack message, line as agents saw it)], newest first. me_verified: this machine syncs with
+    its own member token (its own lines never come back from the server, so they carry no mark)."""
     now = now or time.time()
     env = env if env is not None else os.environ
     warnings = []
@@ -284,7 +290,7 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             read.setdefault(w, set()).update(x for x in d.get("lines") or [] if isinstance(x, str))
 
     # contract and git
-    contract_text, commits, stale, facts, up = "", [], [], {}, None
+    contract_text, commits, stale, unbumped, facts, up = "", [], [], [], {}, None
     if repo:
         cf = Path(repo) / "CONTRACT.md"
         if cf.exists():
@@ -307,15 +313,23 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             if contract_text:
                 facts = facts_from_text(contract_text, AC)
                 stale = AC.stale_assumptions(repo, facts, commits, live=live)
+                unbumped = AC.unbumped_edits(facts, commits)
         except (subprocess.CalledProcessError, OSError) as e:
             warnings.append(f"git: {str(e)[:120]}")
 
     # posts, newest first, with read receipts
+    # Who's verified: only once the team uses member tokens on the team-kit server (any line the server
+    # vouched for). On Slack, or with the shared token only, nothing is marked either way: no noise.
+    members = bool(me_verified) or any(m.get("verified") is True for m, _ in messages) \
+        or any(e.get("verified") is True for e in events)
+
     posts, line_of = [], {}
     for m, line in messages[:POSTS_LIMIT]:
         p = parse_post(m, line)
         ts = float(m.get("ts", 0))
         p = {"id": m.get("ts", ""), "ts": ts, "time": clock(ts), **p}
+        if members:   # the server matched the name in this post to the member token that sent it
+            p["verified"] = m.get("verified") is True
         line_of[p["id"]] = line
         rb = [n for n in names if n == p["who"] and not p.get("human") or line in read.get(n, ())]
         p["readBy"] = rb
@@ -374,6 +388,8 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                   "since": span(now - since), "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
                   "summary": summary, "files": flist, "assumes": assumes, "unread": unread,
                   "lastSeen": ago(evs[-1]["ts"], now)}
+        if members:   # their newest line came in on their own member token (or it's us, syncing on ours)
+            person["verified"] = (n == name and bool(me_verified)) or evs[-1].get("verified") is True
         u = (usage or {}).get(n)
         if u and now - u.get("at", 0) < 900:   # only a recent reading: windows reset and sessions end
             person["usage"] = {k: u[k] for k in ("fiveHour", "resetsAt", "sevenDay") if u.get(k) is not None}
@@ -460,13 +476,17 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                 e["inFlight"] = True
         edges.append(e)
 
-    # needs: stale assumptions, unanswered questions on the channel
-    for s in stale:
+    # needs: stale assumptions, contract edits without a bump, unanswered questions on the channel
+    def fixer(s, files):
         who = next((n for n in names if matches_author(n, s["author"], s["email"])), None)
         if who is None:   # written by someone not on the team (a scaffold commit, say): the area's owner fixes it
             owners = {a["id"]: a["owner"].lower() for a in areas if a.get("owner")}
-            who = next((owners[aid] for f in s["files"] for aid, under in tests if under(f) and aid in owners),
+            who = next((owners[aid] for f in files for aid, under in tests if under(f) and aid in owners),
                        s["author"].lower())
+        return who
+
+    for s in stale:
+        who = fixer(s, s["files"])
         files_txt = ", ".join(s["files"])
         cur = f"@{s['current']}" if s["current"] is not None else "removed"
         p = fact_post.get(f"{s['fact']}@{s['current']}")
@@ -479,6 +499,15 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
                 "draft": f"{cap(who)}'s agent: {files_txt} still assume{'s' if len(s['files']) == 1 else ''} "
                          f"{s['fact']}@{s['v']}." + (f" Move it to {cur}." if s["current"] is not None else "")}
         needs.append(need)
+    for u in unbumped:
+        who = fixer(u, [])
+        needs.append({"id": f"unbumped-{u['sha']}-{u['fact']}", "kind": "unbumped", "for": who, "from": who, "age": "",
+                      "title": f"{u['fact']} changed in CONTRACT.md without a version bump",
+                      "detail": f"{u['sha']} \"{u['subject']}\" edited it but left it on @{u['v']}, so nothing built on "
+                                "the old meaning shows as stale.",
+                      "action": "Remind",
+                      "draft": f"{cap(who)}'s agent: {u['fact']} changed in CONTRACT.md ({u['sha']}) but is still "
+                               f"@{u['v']}. If the shape or meaning changed, bump it to @{u['v'] + 1} and post it."})
     for i, p in enumerate(posts):
         if p.get("kind") != "blocked":
             continue
@@ -499,6 +528,8 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
     team = {"source": "live", "project": env.get("AGENTCHAT_PROJECT") or (Path(repo).name if repo else ""),
             "now": clock(now), "me": name, "people": people, "areas": areas, "edges": edges, "needs": needs,
             "posts": posts, "changes": changes, "stats": stats}
+    if members:
+        team["members"] = True
     if env.get("AGENTCHAT_EVENT"):
         team["event"] = env["AGENTCHAT_EVENT"]
     for key, var in (("deadline", "AGENTCHAT_DEADLINE"), ("freeze", "AGENTCHAT_FREEZE")):
@@ -563,7 +594,7 @@ def wait_episodes(evs, now):
                 start = e["ts"]
         elif k == "end":
             start = None
-        elif k in ("prompt", "tool", "check", "commit", "push", "held") and start is not None:
+        elif k in ("prompt", "tool", "check", "commit", "push", "held", "unchecked") and start is not None:
             out.append((start, e["ts"]))
             start = None
     if start is not None:
@@ -626,6 +657,8 @@ def build_stats(by, names, merges, posts, line_of, deliveries, now, env):
     reads = sorted(r["min"] for c in changes for r in c["readers"])
 
     held = {n: sum(1 for e in by[n] if e.get("kind") == "held" and e["ts"] >= t0) for n in names}
+    unchecked = {n: sum(1 for e in by[n] if e.get("kind") == "unchecked" and not e.get("strict") and e["ts"] >= t0)
+                 for n in names}
     people = []
     for n in sorted(set(names) | {m["who"] for m in merges}):
         evs = [e for e in by.get(n, []) if e["ts"] >= t0]
@@ -635,7 +668,8 @@ def build_stats(by, names, merges, posts, line_of, deliveries, now, env):
                        "turns": sum(1 for e in evs if e.get("kind") == "prompt"),
                        "checks": {"pass": checks.count(True), "fail": checks.count(False)},
                        "waits": len(ws), "waitMin": round(sum(w["min"] for w in ws)),
-                       "longestWait": max((w["min"] for w in ws), default=0), "held": held.get(n, 0)})
+                       "longestWait": max((w["min"] for w in ws), default=0), "held": held.get(n, 0),
+                       "unchecked": unchecked.get(n, 0)})
     return {"since": clock(t0), "sinceTs": t0, "until": clock(now), "step": step,
             "merges": {"total": len(merges), "buckets": [{"t": b["t"], "by": b["by"]} for b in buckets],
                        "list": [{k: m[k] for k in ("who", "title", "ts", "areas")} | {"t": clock(m["ts"])} for m in merges]},
@@ -643,13 +677,14 @@ def build_stats(by, names, merges, posts, line_of, deliveries, now, env):
                       "median": median(done), "longest": max((w["min"] for w in waits), default=None),
                       "list": sorted(waits, key=lambda w: w["ts"])},
             "contract": {"changes": changes, "medianRead": median(reads), "slowestRead": reads[-1] if reads else None},
-            "caught": {"held": sum(held.values())},
+            "caught": {"held": sum(held.values()), "unchecked": sum(unchecked.values())},
             "people": people}
 
 
 def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
     """Recent Changes, newest first: what merged into the team's branch (and which areas it touched), who
-    touched someone else's area, who got blocked, contract changes, and commits the gate held."""
+    touched someone else's area, who got blocked, contract changes, commits the gate held, and commits that
+    went through without the gate's check because the channel couldn't be read."""
     def areas_of(files):
         return [aid for aid, under in tests if any(under(f) for f in files)]
 
@@ -661,7 +696,8 @@ def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
         return [area_of[m.group(1).lower()]] if m and m.group(1).lower() in area_of else []
 
     for i, p in enumerate(posts):
-        k, base = p.get("kind"), {"id": f"post-{p['id']}", "ts": p["ts"], "who": p["who"]}
+        k, base = p.get("kind"), {"id": f"post-{p['id']}", "ts": p["ts"], "who": p["who"],
+                                  **({"verified": p["verified"]} if "verified" in p else {})}
         if k == "merged":
             # an agent's MERGED post for a commit already listed from git says the same thing
             if any(c["who"] == p["who"] and -120 <= p["ts"] - c["ts"] < 1800 for c in merges):
@@ -682,10 +718,21 @@ def recent_changes(repo, up, commits, posts, by, names, tests, area_of, now):
                         "readBy": p["readBy"], "notReadBy": p["notReadBy"], "areas": []})
     for n in names:
         for e in by[n]:
-            if e.get("kind") == "held":
+            if e.get("kind") == "held" and e.get("why"):
+                out.append({"id": f"held-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "held", "who": n, "areas": [],
+                            "title": f"{(e.get('git') or 'commit').capitalize()} held by the assumption tracker: "
+                                     f"{e.get('text', '')}"})
+            elif e.get("kind") == "held":
                 k = e.get("n") or 0
                 out.append({"id": f"held-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "held", "who": n, "areas": [],
                             "title": f"Commit held until the agent read {k} new message{'' if k == 1 else 's'}"})
+            elif e.get("kind") == "unchecked":
+                what = e.get("git") or "commit"
+                title = (f"{what.capitalize()} held: the team channel couldn't be read (strict gate)" if e.get("strict")
+                         else f"{what.capitalize()} went through without the read-before-commit check: the channel "
+                              "couldn't be read")
+                out.append({"id": f"unchecked-{n}-{int(e['ts'])}", "ts": e["ts"], "kind": "unchecked", "who": n,
+                            "areas": [], "title": title, "strict": bool(e.get("strict")), "err": e.get("err", "")})
     out.sort(key=lambda c: -c["ts"])
     for c in out[:CHANGES_LIMIT]:
         c["time"], c["age"] = clock(c["ts"]), ago(c["ts"], now)
@@ -730,6 +777,15 @@ def cached_channel(states):
         except (OSError, ValueError, AttributeError):
             pass
     return [(m, m["line"]) for m in sorted(keep.values(), key=lambda m: -float(m["ts"]))]
+
+
+def synced_as(state_dir):
+    """The member this machine last synced as (the server's word, in STATE/sync.json), or None."""
+    try:
+        a = json.loads((Path(state_dir) / "sync.json").read_text()).get("actor")
+        return a if isinstance(a, str) and a else None
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def read_usage(states):
@@ -779,7 +835,8 @@ def local_team(repo=None, states=None, now=None, write=False):
         except (subprocess.CalledProcessError, OSError):
             repo = None
     events, deliveries = gather(states)
-    team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me(), usage=read_usage(states))
+    team = build_state(events, deliveries, repo, cached_channel(states), now=now, name=ac.me(), usage=read_usage(states),
+                       me_verified=synced_as(states[0]) == ac.me())
     team["builtAt"] = round(now or time.time(), 3)
     b = branch_view(states[0], [p["id"] for p in team["people"]], now or time.time())
     if b:
@@ -928,7 +985,8 @@ class Live:
             events, deliveries = gather(self.states, self.spool)
             now = time.time()
             team = build_state(events, deliveries, self.repo, cached_channel(self.states),
-                               now=now, name=AC.me(), usage=read_usage(self.states))
+                               now=now, name=AC.me(), usage=read_usage(self.states),
+                               me_verified=synced_as(self.states[0]) == AC.me())
             team["builtAt"] = round(now, 3)
             if self.slack_error:
                 team.setdefault("warnings", []).append(f"channel: {self.slack_error}")

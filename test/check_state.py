@@ -17,9 +17,9 @@ REQ = {
     "change": {"id": str, "kind": str, "who": str, "title": str, "time": str, "age": str, "areas": list},
 }
 ALLOWED = {("person", "state"): {"waiting", "working", "failing"}, ("assume", "status"): {"current", "stale", "unread"},
-           ("area", "check"): {"passing", "failing", "none"}, ("need", "kind"): {"blocked", "stale", "approve"},
+           ("area", "check"): {"passing", "failing", "none"}, ("need", "kind"): {"blocked", "stale", "unbumped", "approve"},
            ("need", "action"): {"Answer", "Remind", "Approve"},
-           ("change", "kind"): {"merged", "touched", "blocked", "contract", "held"}}
+           ("change", "kind"): {"merged", "touched", "blocked", "contract", "held", "unchecked"}}
 
 
 def check(kind, obj):
@@ -57,6 +57,13 @@ for p in t["posts"]:
 for c in t["changes"]:
     check("change", c)
     assert {a["id"] for a in t["areas"]} >= set(c["areas"]), "change names unknown areas"
+# verified marks: only with member tokens on the team-kit server (t["members"]), and then a bool
+if t.get("members"):
+    assert t["members"] is True
+    for x in t["posts"] + t["people"]:
+        assert isinstance(x.get("verified"), bool), f"verified should be a bool with members: {x.get('id')}"
+else:
+    assert not any("verified" in x for x in t["posts"] + t["people"] + t["changes"]), "verified marks without members"
 for k in ("timeLeft", "freeze"):
     if k in t:
         assert isinstance(t[k], dict)

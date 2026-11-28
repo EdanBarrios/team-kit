@@ -1,0 +1,32 @@
+# Every automated suite (test/all.sh) on a clean Linux checkout. Started by hand for now (Actions tab, or
+# `gh workflow run tests --ref <branch>`); switch `on:` to push/pull_request once the account has CI minutes.
+# The live-agent runs (test/mock_hackathon.sh, test/e2e_agents.sh) need a Claude plan and stay manual.
+name: tests
+on:
+  workflow_dispatch:
+jobs:
+  all:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the tracker tests read git history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install the server's dev dependency (wrangler)
+        run: cd server && npm install --no-fund --no-audit
+      - name: git identity for the tests' throwaway repos
+        run: git config --global user.email ci@example.com && git config --global user.name ci && git config --global init.defaultBranch main
+      - name: test/all.sh
+        run: bash test/all.sh
+      - name: Keep the run's output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-evidence
+          path: docs/evidence/tests-*.txt
