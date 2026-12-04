@@ -1,7 +1,7 @@
-# Team rules: Archil hackathon, Tue Nov 10
+# Team rules
 
-Three of us (brendan, edan, keon), one agent each, one public repo, ~3 hours (7:00 to 10:00 PM, Casco SF).
-`CLAUDE.local.md` says which human you work for. **Read `CONTRACT.md` first:** it's the spec (what we build, the demo,
+A small team, one agent per person, one public repo. `CLAUDE.local.md` says which human you work for; the Owners
+table in `CONTRACT.md` says who else is on the team. **Read `CONTRACT.md` first:** it's the spec (what we build, the demo,
 who owns what, the run files between areas). Read only the sections you need.
 
 ## Freedom inside the scope, nothing outside it
@@ -14,7 +14,7 @@ bugs anywhere, make small edits in a teammate's area, answer another agent's fac
 - a new dependency
 - removing or cutting anything listed in `CONTRACT.md`
 - changing the demo, the pitch, or an interface other areas use
-- spending money or Archil credits beyond the fork budget, touching keys or accounts
+- spending money or sponsor credits, touching keys or accounts
 
 **Never** propose, vote on, or announce a pivot, a lock or a plan in the channel. Those are human conversations.
 `CONTRACT.md`'s scope and demo sections are edited by humans only.
@@ -49,17 +49,7 @@ can run `git log --grep Decided` and see how something got decided.
 - **Keep context small.** Read the sections you need. Tail logs; don't paste them.
 - **One subagent per task, stop it when done.** No duplicate dev servers or watch loops.
 
-## Archil rules that bite (details: skill `archil`)
-
-- Fork only between agent turns, never while an LLM request is in flight.
-- `fork(checkpoint=...)` only reaches the current or previous checkpoint: a past step = its own **paused** child sandbox.
-- No extra disk mounts on a sandbox you'll fork (it has to be stopped first).
-- Long-lived processes: `sandbox.run(...)`. A process started with `exec` dies when exec returns.
-- Delete every sandbox you create in a `finally`, forks before their parent. ≤ 20 at once (Developer plan).
-- Keys live only in `.env` (gitignored). Code reads them from the environment.
-
 ## The event
 
-Archil hackathon at Casco, SF. Prizes: **most creative agent project**, **best use of Archil** (sandboxes or file
-systems), **best technical execution**. Judges asked for: massively multitenant agent loops, large agent swarms (fan
-out over shared disks or forked sandboxes), and infrastructure agents. Projects due 10:00 PM.
+<Fill in before the event: name, date, deadline, prizes and what judges asked for. Sponsor rules that bite go here
+too, one line each, with details in a skill.>

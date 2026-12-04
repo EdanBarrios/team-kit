@@ -7,7 +7,7 @@ OUT="docs/evidence/tests-$(date +%Y%m%d-%H%M).txt"; mkdir -p docs/evidence
 { echo "team-kit test run, $(date '+%Y-%m-%d %H:%M'), commit $(git rev-parse --short HEAD)$(git diff --quiet || echo ' (plus uncommitted changes)')"
   echo "python $(python3 --version 2>&1 | cut -d' ' -f2), node $(node --version 2>/dev/null), wrangler $(server/node_modules/.bin/wrangler --version 2>/dev/null | tail -1)"; echo; } > "$OUT"
 bad=0
-for t in test.sh test_team_status.sh test_stale_upstream.sh test_changes.sh test_stats.sh test_branch.sh test_server.sh; do
+for t in test.sh test_team_status.sh test_stale_upstream.sh test_changes.sh test_map.sh test_stats.sh test_branch.sh test_server.sh; do
   s=$(date +%s); log=$(bash "test/$t" 2>&1); rc=$?
   n=$(grep -cE '^ok|checks passed|^all passed' <<<"$log")
   st=$([ $rc = 0 ] && echo PASS || echo FAIL); [ $rc = 0 ] || bad=1

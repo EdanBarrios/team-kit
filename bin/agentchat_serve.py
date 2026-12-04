@@ -34,6 +34,10 @@ POSTS_LIMIT = 20          # newest channel messages shown
 CHANGES_LIMIT = 12        # newest Recent Changes rows
 FRESH = 10 * 60           # an area merged into this recently lights up on the map
 FILES_WINDOW = 3 * 3600   # edits older than this aren't "current files"
+MAP_SLOTS = 6             # the page lays out six area cards; more would pile up
+# top-level folders that are rarely anyone's area: guessed areas (no Owners table) take these last
+NOT_AREAS = {"docs", "doc", "test", "tests", "spec", "vendor", "third_party", "scripts", "examples", "example",
+             "assets", "public", "static", "dist", "build", "out", "bin", "tools", "config", "fixtures", "archive"}
 WAITING_NOTES = {"permission_prompt", "idle_prompt", "elicitation_dialog", "elicitation_url_dialog",
                  "agent_needs_input"}
 READ_TOOLS = {"Read", "Grep", "Glob", "LS", "NotebookRead"}
@@ -426,15 +430,15 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             needs.append(need)
 
     # areas
-    rows = owners_table(contract_text)
+    rows, guessed = owners_table(contract_text), False
     if not rows and repo:
         try:
             tops = sorted({f.split("/")[0] for f in AC.git("-C", repo, "ls-files").splitlines()
                            if "/" in f and not f.startswith(".")})
-            rows = [{"path": t + "/", "owner": "", "what": ""} for t in tops]
+            rows, guessed = [{"path": t + "/", "owner": "", "what": ""} for t in tops], True
         except (subprocess.CalledProcessError, OSError):
             pass
-    areas, area_of, tests = [], {}, []
+    areas, area_of, tests, last_ts = [], {}, [], {}
     for r in rows:
         path = r["path"] if r["path"].endswith("/") or "." in Path(r["path"]).name else r["path"] + "/"
         aid = Path(path.rstrip("/")).name.lower() or path
@@ -451,9 +455,17 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
             a["collision"] = coll
         areas.append(a)
         tests.append((aid, under))
+        last_ts[aid] = last or 0
         for key in (aid, path.rstrip("/").lower(), r["owner"]):
             if key:
                 area_of.setdefault(key, aid)
+    # The map holds MAP_SLOTS cards. Past that, keep the areas with an agent in them, then the most recently
+    # committed to (guessed folders like docs/ or test/ last), in their table order, and count the rest.
+    shown, hidden = areas, 0
+    if len(areas) > MAP_SLOTS:
+        rank = sorted(areas, key=lambda a: (not a["agents"], guessed and a["id"] in NOT_AREAS, -last_ts[a["id"]]))
+        keep = {a["id"] for a in rank[:MAP_SLOTS]}
+        shown, hidden = [a for a in areas if a["id"] in keep], len(areas) - MAP_SLOTS
 
     # edges: the contract's facts
     edges = []
@@ -521,15 +533,19 @@ def build_state(events, deliveries, repo, messages, now=None, name="", env=None,
     areas_of = lambda fl: [aid for aid, under in tests if any(under(f) for f in fl)]
     stats = build_stats(by, names, git_merges(repo, up, commits, names, areas_of, 400,
                                               since=now - 7 * 86400), posts, line_of, deliveries, now, env)
-    for a in areas:
+    for a in shown:
         if any(c["kind"] == "merged" and a["id"] in c["areas"] and now - c["ts"] < FRESH for c in changes):
             a["fresh"] = True
 
     team = {"source": "live", "project": env.get("AGENTCHAT_PROJECT") or (Path(repo).name if repo else ""),
-            "now": clock(now), "me": name, "people": people, "areas": areas, "edges": edges, "needs": needs,
+            "now": clock(now), "me": name, "people": people, "areas": shown, "edges": edges, "needs": needs,
             "posts": posts, "changes": changes, "stats": stats}
     if members:
         team["members"] = True
+    if hidden:
+        team["areasHidden"] = hidden
+    if guessed:
+        team["areasGuessed"] = True
     if env.get("AGENTCHAT_EVENT"):
         team["event"] = env["AGENTCHAT_EVENT"]
     for key, var in (("deadline", "AGENTCHAT_DEADLINE"), ("freeze", "AGENTCHAT_FREEZE")):

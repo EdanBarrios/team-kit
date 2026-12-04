@@ -50,6 +50,7 @@ for f in "$KIT"/commands/*.md; do
   EXCLUDED+=(".claude/commands/$(basename "$f")")
 done
 for d in "$KIT"/skills/*/; do
+  [ -d "$d" ] || continue   # no sponsor skills for this event
   name="$(basename "$d")"
   ln -sfn "${d%/}" "$PROJ/.claude/skills/$name"
   EXCLUDED+=(".claude/skills/$name")

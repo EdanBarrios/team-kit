@@ -14,7 +14,8 @@ inst; inst  # re-run must be safe
 P="$T/proj"
 python3 -I -c "import json,sys; h=json.load(open(sys.argv[1]))['hooks']; assert len(h['UserPromptSubmit'])==1 and len(h['PreToolUse'])==1 and len(h['PostToolUse'])==1 and 'Bash' in h['PreToolUse'][0]['matcher']" "$P/.claude/settings.local.json" && pass "install is idempotent" || fail "install is idempotent"
 [ "$(readlink "$P/.claude/CLAUDE.md")" = "$KIT/claude/team.md" ] && grep -qF "Read \`CONTRACT.md\` first" "$P/.claude/CLAUDE.md" && pass "team rules + event knowledge linked as .claude/CLAUDE.md" || fail "team rules + event knowledge linked as .claude/CLAUDE.md"
-[ -L "$P/.claude/skills/archil" ] && [ -f "$P/.claude/skills/archil/SKILL.md" ] && [ ! -e "$P/.claude/skills/meta-model-api" ] && [ -L "$P/.claude/commands/ship.md" ] && pass "skills and commands symlinked" || fail "skills and commands symlinked"
+skills_ok=1; for d in "$KIT"/skills/*/; do [ -d "$d" ] || continue; [ -f "$P/.claude/skills/$(basename "$d")/SKILL.md" ] || skills_ok=0; done
+[ "$skills_ok" = 1 ] && [ ! -L "$P/.claude/skills/*" ] && [ ! -e "$P/.claude/skills/meta-model-api" ] && [ -L "$P/.claude/commands/ship.md" ] && pass "skills (none is fine) and commands symlinked" || fail "skills (none is fine) and commands symlinked"
 [ -f "$P/CONTRACT.md" ] && [ ! -e "$P/CLAUDE.md" ] && pass "only CONTRACT.md lands in the repo" || fail "only CONTRACT.md lands in the repo"
 [ "$(grep -c '(team-kit)' "$P/CLAUDE.local.md")" = 1 ] && grep -q "You work for \*\*bob\*\*" "$P/CLAUDE.local.md" && pass "CLAUDE.local.md names the human, once after re-install" || fail "CLAUDE.local.md names the human, once after re-install"
 echo "my own note" >> "$P/CLAUDE.local.md"; inst; grep -qx "my own note" "$P/CLAUDE.local.md" && [ "$(grep -c '(team-kit)' "$P/CLAUDE.local.md")" = 1 ] && pass "re-install keeps personal notes" || fail "re-install keeps personal notes"
