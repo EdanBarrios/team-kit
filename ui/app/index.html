@@ -742,7 +742,7 @@ button { cursor: pointer; }
   // ---- the map ----
   var map = $("#map"), wires = $("#wires"), labels = [], drawn = [], mapSig = "";
   function buildMap() {
-  var sig = JSON.stringify([T.areas, T.edges]);
+  var sig = JSON.stringify([T.areas, T.edges, T.areasHidden, T.areasGuessed]);
   if (sig === mapSig) return;
   mapSig = sig; lastSig = "";
   Array.prototype.slice.call(map.children).forEach(function (n) { if (n !== wires) n.remove(); });
@@ -782,6 +782,9 @@ button { cursor: pointer; }
   });
   map.appendChild(notes);
   if (!T.areas.length) notes.insertAdjacentHTML("beforeend", '<p class="note">No areas yet. Name them in CONTRACT.md’s Owners table, or add top-level folders.</p>');
+  if (T.areasHidden) notes.insertAdjacentHTML("beforeend", '<p class="note">' + (T.areasGuessed
+    ? "Showing the " + T.areas.length + " busiest of " + (T.areas.length + T.areasHidden) + " top-level folders. Name your areas in CONTRACT.md’s Owners table."
+    : "+" + T.areasHidden + " more in CONTRACT.md’s Owners table. The map holds " + T.areas.length + ".") + '</p>');
   schedule();
   }
 
