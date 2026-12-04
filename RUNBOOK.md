@@ -4,12 +4,12 @@ Agents write most of the code. Each human owns one area well enough to explain i
 
 ## Before the event
 
-- Everyone sets up the kit (README) and sends one test message: `agentchat merged "test: hello from <name>"`.
+- Everyone pastes their invite into Claude Code (README, "Setup: one invite per person"), and their Claude sets the kit up.
 - Everyone has Claude Code working, with the sponsor API keys we plan to use.
 
 ## Hour 0: the first 45 minutes, humans only
 
-- One person creates the **public** repo and invites everyone, and everyone clones it and runs `~/team-kit/install.sh <repo>` (1 minute).
+- One person creates the **public** repo and invites their teammate, who clones it. Each person pastes their invite into Claude Code in the repo (a few minutes), then restarts Claude Code.
 - Write `CONTRACT.md` together: the pitch, the demo steps, owners and interfaces. Keep it short.
 - **Test:** each of us can explain every area and every arrow between them. If someone can't, the contract isn't done.
 - Stub every interface with fake data before writing real logic, so every area can build in parallel.

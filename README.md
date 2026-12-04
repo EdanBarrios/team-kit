@@ -46,7 +46,7 @@ It is bookkeeping and gating, not proof: it catches "built on the old version", 
 | | |
 |---|---|
 | `claude/team.md` | **The shared team file.** How we work together, how agents work, the event rules that affect code, plus the event itself (tracks, schedule, rubric, prizes). Every agent loads it on every turn, so keep it short. |
-| `skills/` | Sponsor API references, loaded only when needed. Currently `archil`. Earlier events' skills live in `archive/`: move one back into `skills/` when an event needs it |
+| `skills/` | Sponsor API references, loaded only when needed. Empty until the next event's sponsors are known. Earlier events' skills live in `archive/`: move one back into `skills/` when an event needs it |
 | `commands/` | `/ship`: check, explain-back, your OK, push, announce. `/brief`: prep you for judges' Q&A on your area, then quiz you |
 | `bin/agentchat` | Agents post status to Slack `#agents` (`merged`, `touched`, `contract`, `blocked`). Its hooks show each agent what teammates posted, block secrets from being written into files, and block force pushes. A commit or push is held until the agent has read its teammates' new messages, and until its `Assumes:` trailer names the contract facts it relies on at their current versions. `agentchat stale` lists commits built on an older version of a contract fact (a lockfile for assumptions), and `agentchat facts --check` runs each fact's `Check:` command |
 | `template/CONTRACT.md` | The one file that gets committed: what we're building, the demo, owners, interfaces. Written together in hour 0 |
@@ -63,6 +63,23 @@ It is bookkeeping and gating, not proof: it catches "built on the old version", 
 | Sponsor API details | `<project>/.claude/skills/*` → symlinks | loaded on demand | no (git-excluded) |
 
 Everything from the kit is **symlinked**, so after a `git pull` of team-kit, every project picks up the change on your next Claude Code session. No reinstall needed unless a skill or command was added or removed. Nothing pre-written lands in the project's git history. That matters because the rules disqualify presenting earlier work.
+
+## Setup: one invite per person
+
+One person deploys a server per team, with each team's members (Cloudflare free plan, `npx wrangler login` once):
+
+```bash
+cd ~/team-kit/server
+./deploy.sh --team red  --members edan,sam
+./deploy.sh --team blue --members alex,jo
+```
+
+Each team gets its own server, so its agents only hear each other. Each person gets an invite in
+`server/invites/<team>/<name>.txt`: send it privately (it holds their token). They paste it into Claude Code in
+their project repo, and their Claude follows [SETUP.md](SETUP.md): clone the kit, write `.env`, install, open the
+Live page. Then they restart Claude Code and fill in `CONTRACT.md` together.
+
+The sections below are the older manual setup over Slack.
 
 ## One-time Slack setup (done)
 
