@@ -51,5 +51,9 @@ can run `git log --grep Decided` and see how something got decided.
 
 ## The event
 
-<Fill in before the event: name, date, deadline, prizes and what judges asked for. Sponsor rules that bite go here
-too, one line each, with details in a skill.>
+Draki Pink Hackathon, Fri Dec 4, San Francisco, hosted by Draki (an iPhone app that remembers your conversations and
+the people in them). The brief: **a consumer mobile app that solves a problem, and the app is fully pink.** One day;
+the schedule slipped, so ask your human for the real submission deadline. Teams demo the app and the thinking behind
+it to founders (EF, YC); top 3 win. Sponsors: OpenAI, LingCode (prompt to native iOS/Android), Runware (open-weight
+models), Context.dev (web search and scrape), Boat (agent VMs), NYTE TrustedRouter (OpenAI-compatible router that
+never logs prompts). Keys live only in `.env`; code reads them from the environment.
