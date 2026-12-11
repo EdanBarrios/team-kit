@@ -30,8 +30,15 @@ mkdir -p "$PROJ/.claude/commands" "$PROJ/.claude/skills"
 
 # 2. team rules + event knowledge: .claude/CLAUDE.md is a symlink to the kit's team.md.
 #    (One file on purpose: @imports that resolve outside the project are skipped silently.)
+#    A project that keeps its own rules in a committed .claude/team.md (a long-running product, not an event)
+#    gets that file instead, so its rules stay in its own repo and every teammate's clone has them.
 rm -f "$PROJ/.claude/CLAUDE.md" "$PROJ/.claude/team-knowledge"
-ln -sfn "$KIT/claude/team.md" "$PROJ/.claude/CLAUDE.md"
+if [ -f "$PROJ/.claude/team.md" ] && [ ! -L "$PROJ/.claude/team.md" ]; then
+  ln -sfn "team.md" "$PROJ/.claude/CLAUDE.md"
+  echo "team rules: the project's own .claude/team.md"
+else
+  ln -sfn "$KIT/claude/team.md" "$PROJ/.claude/CLAUDE.md"
+fi
 EXCLUDED+=(.claude/CLAUDE.md)
 
 # 2b. who this agent works for: the only per-person line. CLAUDE.local.md is personal and
