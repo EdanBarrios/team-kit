@@ -51,9 +51,18 @@ can run `git log --grep Decided` and see how something got decided.
 
 ## The event
 
-Draki Pink Hackathon, Fri Dec 4, San Francisco, hosted by Draki (an iPhone app that remembers your conversations and
-the people in them). The brief: **a consumer mobile app that solves a problem, and the app is fully pink.** One day;
-the schedule slipped, so ask your human for the real submission deadline. Teams demo the app and the thinking behind
-it to founders (EF, YC); top 3 win. Sponsors: OpenAI, LingCode (prompt to native iOS/Android), Runware (open-weight
-models), Context.dev (web search and scrape), Boat (agent VMs), NYTE TrustedRouter (OpenAI-compatible router that
-never logs prompts). Keys live only in `.env`; code reads them from the environment.
+Santa's Agenthon (1Password x Grok Bot), Sat Dec 12, Humanmade SF. Building starts **11:45**; live finalist demos
+and awards by 19:00 (ask your human for the exact submission time). The brief: **"Build an agent that helps save
+Christmas. Give it access to what it needs. Keep the rest locked down."** Format: "A live demo. One agent. One job."
+No public rubric. Judges are mostly credential-security and agent people (1Password DevRel, Salesforce AI eng,
+Grok Bot, Microsoft): 1Password must be load-bearing, Grok must make real decisions, and claims must be measured.
+
+- **Sponsors:** 1Password (SDKs, service accounts, vaults, Environments, `op run`) and Grok via the xAI API
+  (`https://api.x.ai/v1`, OpenAI-compatible, function calling). Use the model your human names; don't swap models.
+- **Credentials:** never in code, prompts, logs, fixtures or the repo. The server reads `XAI_API_KEY` and
+  `OP_SERVICE_ACCOUNT_TOKEN` from the environment (`op run --environment <id> -- ...`). Only the presenting
+  machine needs live credentials; everyone else runs with explicit fixture providers.
+- **1Password service accounts** (individual plan): about 1,000 requests a day for the whole account and 100
+  writes an hour per token, and only for a custom vault, never Personal. Tests and dev loops use the fixture vault;
+  hit the live vault only for smoke tests and rehearsals.
+- **Built today only.** No code from before 11:45. Synthetic data only; never a real person's secret.
