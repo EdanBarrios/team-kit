@@ -1058,7 +1058,9 @@ def fact_sections(text):
             body.append(lines[j])
             c = CHECK_LINE.match(lines[j])
             if c and not fenced[j] and check is None:
-                check = c.group(1).strip().strip("`").strip()
+                raw = c.group(1).strip()
+                code = re.match(r"`([^`]+)`", raw)   # `cmd` (a note after it) -> cmd
+                check = (code.group(1) if code else raw.strip("`")).strip()
                 check = None if check.startswith("<") else check   # the template's placeholder
         norm = " ".join(" ".join(body).split())
         for name, v in FACT.findall(line):
