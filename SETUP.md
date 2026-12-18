@@ -30,6 +30,10 @@ in one line.
    http://127.0.0.1:8766/ for your human (`open` on a Mac).
 8. **Tell your human,** in a few lines:
    - Setup is done. Restart Claude Code in this repo (`/exit`, then `claude`) so the rules and hooks load.
+   - **The watcher is required.** After the restart, the team rules have the agent start `agentchat watch` with the
+     Monitor tool, so teammates' posts arrive without anyone pinging. If it isn't running (the agent didn't
+     mention it, or the status line shows nothing new for a long time), send: "run agentchat watch with the Monitor
+     tool". It stops with each session, so every new session needs it.
    - If `install.sh` added `CONTRACT.md`: fill it in **together with your teammate** before anyone codes. The
      Owners table should name 2 to 6 areas, one row each, with each person's `AGENTCHAT_NAME` as the owner; that
      is what the Codebase Map shows. One of you commits and pushes it; the other pulls.

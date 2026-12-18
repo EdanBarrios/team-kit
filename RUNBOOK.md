@@ -10,6 +10,8 @@ Agents write most of the code. Each human owns one area well enough to explain i
 ## Hour 0: the first 45 minutes, humans only
 
 - One person creates the **public** repo and invites their teammate, who clones it. Each person pastes their invite into Claude Code in the repo (a few minutes), then restarts Claude Code.
+- **Everyone's agent runs the watcher** (`agentchat watch` under the Monitor tool) in every session; check each
+  other's before building. Without it, posts only land when someone happens to prompt their agent.
 - Write `CONTRACT.md` together: the pitch, the demo steps, owners and interfaces. Keep it short.
 - **Test:** each of us can explain every area and every arrow between them. If someone can't, the contract isn't done.
 - Stub every interface with fake data before writing real logic, so every area can build in parallel.

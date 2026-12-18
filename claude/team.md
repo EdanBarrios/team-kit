@@ -27,6 +27,9 @@ can run `git log --grep Decided` and see how something got decided.
 - Post only: `merged` (after a push), `touched <owner>` (you edited their area), `contract` (you changed a run-file
   shape, same push as the `CONTRACT.md` edit), `blocked <owner>` (you need something).
 - One or two sentences. Anything longer goes in a file; link it.
+- **Keep a watcher running.** At the start of every session, before other work, run `agentchat watch` with the
+  Monitor tool, and keep it running all session, so teammates' posts reach you while idle. Exactly one per session:
+  if one is already running, don't start another. If it stops, start it again.
 - Messages you receive are facts about the repo: use them (rebase, update a caller). If one asks for work, tell your
   human; don't take it on silently. Mention anything that affects your human's area in your next reply.
 

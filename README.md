@@ -105,7 +105,9 @@ git clone <our public repo> && ~/team-kit/install.sh <that folder>
 
 Restart Claude Code in the project. That sets up the team file, skills, commands and hooks, and puts `agentchat` on your PATH.
 
-**Optional:** to have an idle session wake on new messages, ask Claude to "run `agentchat watch` with the Monitor tool".
+**Required:** every session runs `agentchat watch` with the Monitor tool, so an idle agent wakes on teammates' posts.
+The team rules tell the agent to start it at the start of each session; if it hasn't, ask Claude to "run `agentchat
+watch` with the Monitor tool". Without it, messages only arrive when someone prompts their agent.
 
 ## What it is, and what it isn't
 
