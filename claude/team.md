@@ -54,18 +54,16 @@ can run `git log --grep Decided` and see how something got decided.
 
 ## The event
 
-Santa's Agenthon (1Password x Grok Bot), Sat Dec 12, Humanmade SF. Building starts **11:45**; live finalist demos
-and awards by 19:00 (ask your human for the exact submission time). The brief: **"Build an agent that helps save
-Christmas. Give it access to what it needs. Keep the rest locked down."** Format: "A live demo. One agent. One job."
-No public rubric. Judges are mostly credential-security and agent people (1Password DevRel, Salesforce AI eng,
-Grok Bot, Microsoft): 1Password must be load-bearing, Grok must make real decisions, and claims must be measured.
+AgentVerse Winterhack (Christmas Edition), Fri Dec 18, AWS Builder Loft SF. Main sponsor Fetch.ai. Build 12:00–18:00
+(market rush for buying 14:00–15:00); **submit by 18:00**; 3-minute demos after. The twist: build agents, sell them on
+a shared marketplace (100 credits each, no real money), buy other builders' agents, and combine them into one project.
 
-- **Sponsors:** 1Password (SDKs, service accounts, vaults, Environments, `op run`) and Grok via the xAI API
-  (`https://api.x.ai/v1`, OpenAI-compatible, function calling). Use the model your human names; don't swap models.
-- **Credentials:** never in code, prompts, logs, fixtures or the repo. The server reads `XAI_API_KEY` and
-  `OP_SERVICE_ACCOUNT_TOKEN` from the environment (`op run --environment <id> -- ...`). Only the presenting
-  machine needs live credentials; everyone else runs with explicit fixture providers.
-- **1Password service accounts** (individual plan): about 1,000 requests a day for the whole account and 100
-  writes an hour per token, and only for a custom vault, never Personal. Tests and dev loops use the fixture vault;
-  hit the live vault only for smoke tests and rehearsals.
-- **Built today only.** No code from before 11:45. Synthetic data only; never a real person's secret.
+- **Required:** 3+ agents built with Fetch.ai uAgents, registered on Agentverse and live on ASI:One; the final
+  project uses our own work plus 3+ creations bought from other builders, credited by name. No fake trades or
+  self-buys. Finance is testnet only.
+- **Tracks (pick one):** Build a Startup, Content and Video, Intelligence, Finance, Agent-to-Agent Communication, Open.
+- **Prizes:** Fetch.ai Best Use $1,000 · Fetch.ai Most Popular Agent $500 · Trading Agent (1024EX) $1,000 USDC ·
+  Riverbit $300 USDC · 1024EX $200 USDC · BAND agent-to-agent $250 gift card · Shelled AI $500 credits + $100 gift
+  card · AdaL Holiday Remix $300 · Runware $200 credits · Glasser $100 credits · Best Skill in Finch $100 USDC.
+- **Links:** marketplace https://hackathons.crewbasecollective.com/marketplace · submit
+  https://hackathons.crewbasecollective.com/
